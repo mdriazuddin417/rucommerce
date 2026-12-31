@@ -1,3 +1,4 @@
+import { removeCustomerPurchase, restockOnDelete } from '../utils/orderDeletion';
 import { saveSocialTurn, saveCallResult } from '../lib/socialSync';
 import { automaticCallRequest, type PendingWebhookSyncItem, type CallResult } from '../utils/socialOrder';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,6 +11,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
@@ -1125,10 +1127,6 @@ export function useWorkspaceData() {
   const updateWorkspace = useCallback(
     async (patch: Partial<WorkspaceProfile>) => {
       const updatedAt = new Date().toISOString();
-      updateCurrentTenantState((prev) => ({
-        ...prev,
-        workspace: { ...prev.workspace, ...patch, updatedAt },
-      }));
       if (!skipCloudWrites && user) {
         try {
           await updateDoc(doc(db, 'users', user.uid), { ...patch, updatedAt });
@@ -1136,6 +1134,10 @@ export function useWorkspaceData() {
           handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
         }
       }
+      updateCurrentTenantState((prev) => ({
+        ...prev,
+        workspace: { ...prev.workspace, ...patch, updatedAt },
+      }));
       const trackedKeys = Object.keys(patch).filter((k) =>
         [
           'voiceGreetingBn',
@@ -1146,6 +1148,7 @@ export function useWorkspaceData() {
           'fraudNetworkOptIn',
           'fraudThreshold',
           'autoCallEnabled',
+          'adminReviewEnabled',
         ].includes(k)
       );
       if (trackedKeys.length > 0) {
@@ -1460,7 +1463,7 @@ export function useWorkspaceData() {
 
   // Orders & Stock Decrement / Auto-Calling Routing
   const createOrder = useCallback(
-    async (ord: Omit<Order, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
+    async (ord: Omit<Order, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>, reviewId?: string) => {
       const now = new Date().toISOString();
       const preserveTerminal =
         ord.status === 'booked' || ord.status === 'delivered' || ord.status === 'cancelled';
@@ -1475,17 +1478,45 @@ export function useWorkspaceData() {
         status: initialCallRouting.status,
         callStatus: ord.callStatus || initialCallRouting.callStatus,
         callAttempts: ord.callAttempts ?? 0,
-        id: sanitizeId('ord'),
+        id: reviewId?.startsWith('hold_evt_') ? 'ord_' + reviewId.slice(5) : sanitizeId('ord'),
         ownerId,
         createdAt: now,
         updatedAt: now,
       };
       const matchedProduct = ord.productId ? state.products.find((p) => p.id === ord.productId) : undefined;
-      const nextStock = matchedProduct ? decrementStockSafe(matchedProduct.stock, ord.quantity) : undefined;
+      let nextStock = matchedProduct ? decrementStockSafe(matchedProduct.stock, ord.quantity) : undefined;
+      if (state.orders.some(o => o.orderNumber === record.orderNumber)) {
+        record.orderNumber = 'AP-' + Date.now().toString(36).toUpperCase();
+      }
+      // Commit approval, reservation and order together, including when two tabs approve at once.
+      if (!skipCloudWrites && user) {
+        nextStock = await runTransaction(db, async tx => {
+          const ref = (collection: string, id: string) => doc(db, 'users', user.uid, collection, id);
+          const alert = reviewId ? await tx.get(ref('notifications', reviewId)) : undefined;
+          if (reviewId && (!alert?.exists() || !['unread', 'read'].includes(alert.data().status))) {
+            throw new Error('This review has already been handled.');
+          }
+          let stock: number | undefined;
+          if (matchedProduct) {
+            const product = await tx.get(ref('products', matchedProduct.id));
+            if (!product.exists() || product.data().stock < ord.quantity || product.data().price !== matchedProduct.price ||
+                product.data().name !== matchedProduct.name || product.data().sizes !== matchedProduct.sizes) {
+              throw new Error('Product or stock changed. Refresh before creating this order.');
+            }
+            stock = product.data().stock - ord.quantity;
+            tx.update(product.ref, { stock, updatedAt: now });
+          }
+          if (alert) tx.update(alert.ref, { status: 'approved', updatedAt: now });
+          tx.set(ref('orders', record.id), stripId(record));
+          return stock;
+        });
+      }
 
       updateCurrentTenantState((prev) => ({
         ...prev,
         orders: [record, ...prev.orders],
+        notifications: reviewId ? prev.notifications.map(n => n.id === reviewId
+          ? { ...n, status: 'approved' as const, updatedAt: now } : n) : prev.notifications,
         products:
           matchedProduct && nextStock !== undefined
             ? prev.products.map((p) => (p.id === matchedProduct.id ? { ...p, stock: nextStock, updatedAt: now } : p))
@@ -1497,21 +1528,6 @@ export function useWorkspaceData() {
         ),
       }));
 
-      if (!skipCloudWrites && user) {
-        try {
-          const batch = writeBatch(db);
-          batch.set(doc(db, 'users', user.uid, 'orders', record.id), stripId(record));
-          if (matchedProduct && nextStock !== undefined) {
-            batch.update(doc(db, 'users', user.uid, 'products', matchedProduct.id), {
-              stock: nextStock,
-              updatedAt: now,
-            });
-          }
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/orders/${record.id}`);
-        }
-      }
       void logAudit({
         action: record.status === 'pending' ? 'order_pending_call' : 'order_created',
         targetType: 'order',
@@ -1520,8 +1536,38 @@ export function useWorkspaceData() {
       });
       return record;
     },
-    [logAudit, ownerId, skipCloudWrites, state.products, state.workspace.autoCallEnabled, updateCurrentTenantState, user]
+    [logAudit, ownerId, skipCloudWrites, state.products, state.orders, state.workspace.autoCallEnabled, updateCurrentTenantState, user]
   );
+
+  const deleteOrder = useCallback(async (orderId: string) => {
+    const order = state.orders.find(o => o.id === orderId);
+    if (!order) return;
+    const updatedAt = new Date().toISOString();
+    const restore = restockOnDelete(order);
+    let stock: number | undefined;
+    if (!skipCloudWrites && user) {
+      stock = await runTransaction(db, async tx => {
+        const ref = (collection: string, id: string) => doc(db, 'users', user.uid, collection, id);
+        const saved = await tx.get(ref('orders', orderId));
+        if (!saved.exists() || saved.data().updatedAt !== order.updatedAt) throw new Error('Order changed. Refresh and try again.');
+        const product = restore ? await tx.get(ref('products', order.productId)) : undefined;
+        const customer = order.customerId ? await tx.get(ref('customers', order.customerId)) : undefined;
+        const next = product?.exists() ? Number(product.data().stock) + restore : undefined;
+        if (product && next !== undefined) tx.update(product.ref, { stock: next, updatedAt });
+        if (customer?.exists()) tx.update(customer.ref, { ...removeCustomerPurchase(customer.data() as Customer, order.totalAmount), updatedAt });
+        tx.delete(saved.ref);
+        return next;
+      });
+    }
+    updateCurrentTenantState(prev => !prev.orders.some(o => o.id === orderId) ? prev : ({
+      ...prev,
+      orders: prev.orders.filter(o => o.id !== orderId),
+      products: prev.products.map(p => restore && p.id === order.productId ? { ...p, stock: stock ?? p.stock + restore, updatedAt } : p),
+      customers: prev.customers.map(c => c.id === order.customerId
+        ? { ...c, ...removeCustomerPurchase(c, order.totalAmount), updatedAt } : c),
+    }));
+    void logAudit({ action: 'order_deleted', targetType: 'order', targetId: orderId, summary: 'Deleted order ' + order.orderNumber });
+  }, [state.orders, skipCloudWrites, user, updateCurrentTenantState, logAudit]);
 
   const updateOrder = useCallback(
     async (orderId: string, patch: Partial<Order>) => {
@@ -1587,6 +1633,60 @@ export function useWorkspaceData() {
     },
     [logAudit, skipCloudWrites, state.orders, state.products, state.workspace.widgetKey, updateCurrentTenantState, user]
   );
+
+  const startOrderCall = useCallback(
+    async (order: Order, shopKey: string, eventId: string, signed: boolean, adminApproved = false, due = false) => {
+      if (skipCloudWrites || !user || !signed) return;
+      const messenger = order.sourceChannel === 'messenger';
+      if (messenger && !due) {
+        try {
+          const response = await apiFetch('/api/integrations/confirmations/start', {
+            method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify({shopKey,eventId}),
+          });
+          if (!response.ok) throw Error('Could not start confirmation. Check the order and Firestore access.');
+          const result = await response.json();
+          if (result.duplicate) return;
+          if (!result.immediate) {
+            const summary = result.digital
+              ? (result.delivered ? 'Messenger · waiting for customer' : 'Messenger · delivery failed, review required')
+              : 'Manual review';
+            await updateOrder(order.id, {callStatus:result.mobile ? 'pending_call' : 'not_required',
+              callSummary:summary + (result.mobile ? ' · '+result.delayMinutes+' min' : '')});
+            return;
+          }
+        } catch (error) {
+          await updateOrder(order.id, {callStatus:'failed',callSummary:String(error).slice(0,350)});
+          return;
+        }
+      }
+      const request = automaticCallRequest(order, state.workspace, signed);
+      if (skipCloudWrites || !user || !request) return;
+      const lastCallAt = new Date().toISOString();
+      if (!messenger) await updateOrder(order.id, { callStatus: 'calling', lastCallAt, callAttempts: 1 });
+      try {
+        const response = await apiFetch('/api/calls/initiate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...request, shopKey, eventId, adminApproved }),
+        });
+        if (messenger && [409,403].includes(response.status)) return;
+        const call = await response.json();
+        if (messenger && response.ok && call.mode === 'live') {
+          await updateOrder(order.id, {callStatus:'calling', lastCallAt, callAttempts:1});
+        }
+        if (!response.ok || call.mode !== 'live') throw new Error(call.error || 'Live call unavailable');
+      } catch (error) {
+        await updateOrder(order.id, { callStatus: 'failed',
+          callSummary: String(error).slice(0, 350) });
+      }
+    }, [skipCloudWrites, user, state.workspace, updateOrder]
+  );
+
+  const approveOrder = useCallback(async (notification: AdminNotification, input: Parameters<typeof createOrder>[0]) => {
+    const order = await createOrder(input, notification.id);
+    if (notification.id.startsWith('hold_evt_') && (notification.type === 'order_hold' || order.sourceChannel === 'messenger')) {
+      await startOrderCall(order, state.workspace.widgetKey || '', notification.id.slice(5), true, true);
+    }
+  }, [createOrder, startOrderCall, state.workspace.widgetKey]);
 
   // Knowledge Base CRUD
   const saveKb = useCallback(
@@ -1944,8 +2044,8 @@ export function useWorkspaceData() {
       try {
         const resp = await apiFetch(`/api/integrations/channels/events/${encodeURIComponent(shopKey)}`);
         if (!resp.ok) return 0;
-        const { pendingSync = [], callResults = [] } = await resp.json() as {
-          pendingSync: PendingWebhookSyncItem[]; callResults: CallResult[];
+        const { pendingSync = [], callResults = [], dueCalls = [] } = await resp.json() as {
+          pendingSync: PendingWebhookSyncItem[]; callResults: CallResult[]; dueCalls: string[];
         };
         const ackIds: string[] = [];
         const completed: string[] = [];
@@ -1967,6 +2067,10 @@ export function useWorkspaceData() {
                 phone: order.phone, totalAmount: order.totalAmount, itemsSummary: order.itemsSummary }),
             }).catch(() => {});
           }
+        }
+        if (cloud) for (const id of dueCalls) {
+          const pending = state.orders.find(o => o.id === id && o.status === 'pending' && o.sourceChannel === 'messenger');
+          if (pending) await startOrderCall(pending,shopKey,id.slice(4),true,false,true);
         }
         for (const item of [...pendingSync].reverse()) {
           if (processedWebhookIdsRef.current.has(item.id)) {
@@ -1999,21 +2103,7 @@ export function useWorkspaceData() {
           if (!order) continue;
           void logAudit({ action: 'order_pending_call', targetType: 'order', targetId: order.id,
             summary: `Pending ${order.orderNumber} from ${item.channel}` });
-          const request = automaticCallRequest(order, state.workspace, Boolean(item.signedMeta));
-          if (!cloud || !request) continue;
-          const lastCallAt = new Date().toISOString();
-          await updateOrder(order.id, { callStatus: 'calling', lastCallAt, callAttempts: 1 });
-          try {
-            const response = await apiFetch('/api/calls/initiate', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ...request, shopKey, eventId: item.id }),
-            });
-            const call = await response.json();
-            if (!response.ok || call.mode !== 'live') throw new Error(call.error || 'Live call unavailable');
-          } catch (error) {
-            await updateOrder(order.id, { callStatus: 'failed',
-              callSummary: String(error).slice(0, 350) });
-          }
+          if (cloud) await startOrderCall(order, shopKey, item.id, Boolean(item.signedMeta));
         }
         if (ackIds.length || completed.length) {
           await apiFetch('/api/integrations/channels/ack-sync', {
@@ -2029,7 +2119,7 @@ export function useWorkspaceData() {
         syncInFlightRef.current = false;
       }
     },
-    [state.workspace, state.products, inspectedAdmin, skipCloudWrites, user, ownerId, logAudit, updateOrder, updateCurrentTenantState]
+    [state.workspace, state.products, state.orders, inspectedAdmin, skipCloudWrites, user, ownerId, logAudit, startOrderCall, updateCurrentTenantState]
   );
 
   const markAllNotificationsRead = useCallback(async () => {
@@ -2879,6 +2969,8 @@ export function useWorkspaceData() {
     deleteProduct,
     createOrder,
     updateOrder,
+    deleteOrder,
+    approveOrder,
     saveKb,
     deleteKb,
     saveCustomer,

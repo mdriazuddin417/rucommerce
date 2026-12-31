@@ -59,7 +59,8 @@ export async function saveSocialTurn(db: Firestore | null, ownerId: string, item
       const fraud = item.orderDecision === 'hold_fraud_alert';
       notification = {
         id: 'hold_' + item.id, ownerId, status: 'unread', type: fraud ? 'fraud_alert' : 'order_hold',
-        title: fraud ? 'Webhook order held for courier review' : 'Check product availability and order details',
+        title: fraud ? 'Webhook order held for courier review' : item.orderDecision === 'hold_admin_review'
+          ? 'Admin review requested' : 'Check product availability and order details',
         message: `${fields.customerName} · ${fields.productName} × ${fields.quantity} · ${fields.phone}`,
         customerName: fields.customerName, phone: fields.phone, address: fields.address, productId: productId || '',
         productName: fields.productName.slice(0, 160), quantity: fields.quantity, size: fields.size,

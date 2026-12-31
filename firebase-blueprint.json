@@ -21,6 +21,7 @@
         "allowedDomain": { "type": "string", "maxLength": 200 },
         "productApiUrl": { "type": "string", "maxLength": 500 },
         "productApiLastSyncAt": { "type": "string", "maxLength": 60 },
+        "adminReviewEnabled": { "type": "boolean" },
         "autoCallEnabled": { "type": "boolean" },
         "autoCallTestMode": { "type": "boolean" },
         "smsProvider": { "type": "string", "enum": ["bdbulksms", "bulksmsbd", "alphasms", "custom"] },

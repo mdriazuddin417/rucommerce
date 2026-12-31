@@ -56,6 +56,7 @@ export type SuperAdminTab =
   | 'billing'
   | 'all_costs'
   | 'cloud_costs'
+  | 'order_confirmation'
   | 'gateway_pool'
   | 'broadcasts_blacklist'
   | 'audit_support';
@@ -70,6 +71,7 @@ export const SUPER_ADMIN_NAV_ITEMS: Array<{
   { id: 'billing', icon: CreditCard, bn: 'বিলিং ও VAT ইনভয়েস', en: 'Billing & Invoices' },
   { id: 'all_costs', icon: TrendingUp, bn: 'সকল খরচ ও লাইভ ইউসেজ', en: 'All Costs & Live Usage' },
   { id: 'cloud_costs', icon: Calculator, bn: 'ক্লাউড ও API খরচ', en: 'Cloud & API Costs' },
+  { id: 'order_confirmation', icon: PhoneCall, bn: 'অর্ডার কনফার্মেশন', en: 'Order confirmation' },
   { id: 'gateway_pool', icon: Activity, bn: 'গেটওয়ে পুল ও মার্জিন', en: 'Gateway Pool & Margins' },
   { id: 'broadcasts_blacklist', icon: Megaphone, bn: 'ব্রডকাস্ট ও ব্ল্যাকলিস্ট', en: 'Broadcasts & Blacklist' },
   { id: 'audit_support', icon: LifeBuoy, bn: 'সাপোর্ট ডেস্ক ও অডিট', en: 'Audit & Support Desk' },
@@ -748,7 +750,7 @@ export function AppShell({
                         {isActionable && onApproveNotificationOrder && (
                           <button
                             type="button"
-                            onClick={() => void onApproveNotificationOrder(n)}
+                            onClick={() => void onApproveNotificationOrder(n).catch(err => window.alert(err.message))}
                             className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#0b57d0] text-white text-[11px] font-medium hover:bg-[#0842a0]"
                           >
                             <ShoppingBag className="w-3 h-3" />

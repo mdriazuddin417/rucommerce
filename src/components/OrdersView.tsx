@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Sparkles,
   Truck,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -48,6 +49,9 @@ interface OrdersViewProps {
   products: Product[];
   fraudBlacklist?: FraudBlacklistEntry[];
   onCreateOrder: (ord: Omit<Order, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<Order>;
+  reviewCount: number;
+  onReview: () => void;
+  onDeleteOrder: (orderId: string) => Promise<void>;
   onUpdateOrder: (orderId: string, patch: Partial<Order>) => Promise<void>;
   onUpdateWorkspace?: (patch: Partial<WorkspaceProfile>) => Promise<void>;
   onCreateNotification?: (
@@ -114,6 +118,9 @@ export function OrdersView({
   fraudBlacklist = [],
   onCreateOrder,
   onUpdateOrder,
+  onDeleteOrder,
+  reviewCount,
+  onReview,
   onUpdateWorkspace,
   onCreateNotification,
   onReportFraudBlacklist,
@@ -150,6 +157,36 @@ export function OrdersView({
   const toggleOrderSelection = (orderId: string) => {
     setSelectedOrderIds((prev) =>
       prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId]
+    );
+  };
+
+  const [deletingId, setDeletingId] = useState('');
+  const [savingReview, setSavingReview] = useState(false);
+  const deleteButton = (order: Order) => {
+    const label = t(lang, 'অর্ডার মুছুন', 'Delete order') + ' ' + order.orderNumber;
+    const warning = order.status === 'pending' || order.status === 'confirmed'
+      ? t(lang, 'সংরক্ষিত পণ্য স্টকে ফেরত যাবে।', 'Reserved items will return to stock.')
+      : t(lang, 'স্টক পরিবর্তন হবে না।', 'Stock will not change.');
+    return (
+      <button type="button" title={label} aria-label={label} disabled={!!deletingId}
+        className="inline-flex items-center justify-center p-2 rounded-full border border-[#e0e3e7] text-[#b3261e] hover:bg-[#fce8e6] disabled:opacity-50"
+        onClick={async () => {
+          if (!window.confirm([label + '?', warning, t(lang,
+            'এটি ফেরানো যাবে না। চলমান কল বা কুরিয়ার বুকিং বাতিল হবে না।',
+            'This cannot be undone. Active calls and courier bookings will continue.')].join('\n'))) return;
+          setDeletingId(order.id);
+          try {
+            await onDeleteOrder(order.id);
+            setSelectedOrderIds(ids => ids.filter(id => id !== order.id));
+            setToast(order.orderNumber + t(lang, ' মুছে ফেলা হয়েছে।', ' deleted.'));
+          } catch {
+            setToast(t(lang, 'মুছতে ব্যর্থ। রিফ্রেশ করে আবার চেষ্টা করুন।', 'Could not delete. Refresh and retry.'));
+          } finally {
+            setDeletingId('');
+          }
+        }}>
+        <Trash2 className="w-4 h-4" />
+      </button>
     );
   };
 
@@ -499,7 +536,7 @@ export function OrdersView({
 
       if (data.decision === 'no_answer' && onCreateNotification) {
         await onCreateNotification({
-          type: 'order_hold',
+          type: 'system',
           title: t(
             lang,
             `AI কল ধরেননি: ${voiceCall.order.orderNumber}`,
@@ -937,6 +974,32 @@ export function OrdersView({
 
         <div className="flex flex-wrap items-center gap-2">
           {onUpdateWorkspace && (
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-[#c4c7c5] bg-white text-xs font-medium cursor-pointer"
+              title={t(lang, 'সোশ্যাল অর্ডার তৈরির আগে নোটিফিকেশন থেকে অনুমোদন দিন। ঝুঁকিপূর্ণ অর্ডার সবসময় রিভিউতে যাবে।',
+                'Review social orders in Notifications before creation. Risk alerts still require review.')}>
+              <input type="checkbox" className="w-4 h-4 accent-[#0b57d0]" checked={!!workspace.adminReviewEnabled}
+                disabled={savingReview}
+                onChange={async e => {
+                  const enabled = e.target.checked;
+                  setSavingReview(true);
+                  try {
+                    await onUpdateWorkspace({ adminReviewEnabled: enabled });
+                    setToast(enabled ? t(lang, 'নতুন সোশ্যাল অর্ডার নোটিফিকেশন থেকে অনুমোদন করুন।', 'Approve new social orders in Notifications.')
+                      : t(lang, 'শুধু ঝুঁকি বা পণ্যের সমস্যা থাকলে রিভিউ লাগবে।', 'Only risk or product issues require review.'));
+                  } catch {
+                    setToast(t(lang, 'সেটিংস সংরক্ষণ হয়নি। Firestore rules যাচাই করুন।', 'Setting not saved. Check Firestore rules.'));
+                  } finally { setSavingReview(false); }
+                }} />
+              {t(lang, 'অ্যাডমিন রিভিউ', 'Admin review')}
+            </label>
+          )}
+          {reviewCount > 0 && (
+            <button type="button" onClick={onReview}
+              className="rounded-full bg-[#fef7e0] px-3.5 py-2 text-xs font-medium text-[#8f4e00] hover:bg-[#ffdfba]">
+              {t(lang, 'রিভিউ বাকি', 'Awaiting review')} ({reviewCount})
+            </button>
+          )}
+          {onUpdateWorkspace && (
             <label
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
                 workspace.autoCallEnabled
@@ -1110,6 +1173,7 @@ export function OrdersView({
                     <Printer className="w-3.5 h-3.5 text-[#0b57d0]" />
                     {t(lang, 'প্রিন্ট', 'Print')}
                   </button>
+                  {deleteButton(ord)}
                   {(ord.status === 'pending' || ord.status === 'confirmed') && (
                     <button
                       type="button"
@@ -1277,6 +1341,7 @@ export function OrdersView({
                             <ShieldAlert className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        {deleteButton(ord)}
                         {(ord.status === 'pending' || ord.status === 'confirmed') && (
                           <button
                             type="button"

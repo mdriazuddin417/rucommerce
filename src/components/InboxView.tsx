@@ -1,3 +1,4 @@
+import { listedIds, shoppingRequest } from '../utils/catalogShopping';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -300,9 +301,9 @@ export function InboxView({
         { unreadCount: 1 }
       );
 
-      const historyPayload = activeMessages.slice(-6).map((m) => ({
+      const historyPayload = activeMessages.slice(-30).map((m) => ({
         sender: m.sender,
-        text: m.transcript || m.text,
+        text: m.sender === 'customer' ? m.transcript || m.text : m.text,
       }));
 
       const resp = await apiFetch('/api/ai/reply', {
@@ -377,8 +378,8 @@ export function InboxView({
     if (!lastAiResult?.extractedOrder || !activeConv || checkingFraud) return;
     const eo = lastAiResult.extractedOrder;
     const matchedProd =
-      products.find((p) => p.id === eo.productId || p.id === lastAiResult.matchedProductId);
-    if (!matchedProd || !eo.phone?.trim() || !eo.address?.trim() || !eo.customerName?.trim()) {
+      products.find((p) => p.id === (eo.productId || lastAiResult.matchedProductId));
+    if (!matchedProd || shoppingRequest(eo.customerName || '') || !eo.isComplete || !Number.isInteger(eo.quantity) || eo.quantity < 1 || eo.quantity > matchedProd.stock || !eo.phone?.trim() || !eo.address?.trim() || !eo.customerName?.trim()) {
       setErrorMsg(t(lang, 'পণ্য, নাম, ফোন ও ঠিকানা যাচাই করুন।', 'Verify the product, name, phone and address.'));
       return;
     }
@@ -406,18 +407,17 @@ export function InboxView({
       const check = fraudData as FraudCheckResult;
       setLastFraudCheck(check);
 
-      if (!check.passesThreshold) {
-        // Below threshold -> HOLD ORDER & create Admin Notification
+      if (workspace.adminReviewEnabled || !check.passesThreshold) {
         const summary = formatCourierSummary(check);
         if (onCreateNotification) {
           await onCreateNotification({
-            type: 'fraud_alert',
-            title: t(
+            type: check.passesThreshold ? 'order_hold' : 'fraud_alert',
+            title: check.passesThreshold ? t(lang, 'অর্ডার রিভিউ', 'Admin review requested') : t(
               lang,
               `অর্ডার হোল্ড: ${check.overallSuccessRate}% ডেলিভারি রেট`,
               `Order Held: ${check.overallSuccessRate}% Delivery Rate`
             ),
-            message: t(
+            message: check.passesThreshold ? itemsSummary : t(
               lang,
               `${customerName} (${check.phone})-এর কুরিয়ার সাকসেস রেট ${check.overallSuccessRate}% (সর্বনিম্ন ${fraudThreshold}% প্রয়োজন)। অগ্রিম ডেলিভারি চার্জ যাচাই করে অর্ডার কনফার্ম করুন।`,
               `${customerName} (${check.phone}) scored ${check.overallSuccessRate}% across couriers (minimum ${fraudThreshold}% required). Verify advance delivery fee or review before creating order.`
@@ -436,8 +436,9 @@ export function InboxView({
             status: 'unread',
           });
         }
+        setLastAiResult(null);
         setErrorMsg(
-          t(
+          check.passesThreshold ? t(lang, 'রিভিউয়ের জন্য নোটিফিকেশনে পাঠানো হয়েছে।', 'Sent to Notifications for review.') : t(
             lang,
             `অর্ডার হোল্ড হয়েছে! ডেলিভারি সাকসেস রেট মাত্র ${check.overallSuccessRate}% (${fraudThreshold}%-এর কম)। অ্যাডমিন নোটিফিকেশনে পাঠানো হয়েছে।`,
             `Order held for admin review! Courier success rate is ${check.overallSuccessRate}% (below ${fraudThreshold}%). Sent to Notifications.`
@@ -728,6 +729,7 @@ export function InboxView({
                 {activeMessages.map((msg) => {
                   const isCustomer = msg.sender === 'customer';
                   const isHuman = msg.sender === 'human';
+                  const ids = msg.sender === 'ai' ? listedIds([msg], products) : undefined;
                   return (
                     <div
                       key={msg.id}
@@ -763,6 +765,20 @@ export function InboxView({
                           <div className="flex items-center gap-2 text-xs font-medium text-[#0b57d0] mb-1">
                             <Volume2 className="w-3.5 h-3.5" />
                             {t(lang, 'ভয়েস মেসেজ', 'Voice note')}
+                          </div>
+                        )}
+                        {!!ids?.length && (
+                          <div className="flex flex-wrap gap-2 mb-2">
+                            {ids.map((id, index) => {
+                              const product = products.find(p => p.id === id);
+                              return product?.imageUrl && (
+                                <figure key={id} className="w-24 text-xs">
+                                  <img className="rounded-xl aspect-square object-contain bg-white" alt={product.name}
+                                    src={product.imageUrl} loading="lazy" referrerPolicy="no-referrer" />
+                                  <figcaption>{index + 1}. ৳{product.price}</figcaption>
+                                </figure>
+                              );
+                            })}
                           </div>
                         )}
                         <p className="whitespace-pre-wrap">{msg.text}</p>

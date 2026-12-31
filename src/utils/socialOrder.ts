@@ -9,6 +9,7 @@ export interface PendingWebhookSyncItem {
   inboxChannel: Conversation['channel'];
   senderName: string;
   externalSenderId?: string;
+  pageId?: string;
   threadId?: string;
   quotedTotal?: number;
   incomingText: string;
@@ -20,7 +21,7 @@ export interface PendingWebhookSyncItem {
   handoffReason: string;
   extractedOrder?: OrderFields & { productId?: string };
   fraudCheck?: FraudCheckResult;
-  orderDecision?: 'auto_create' | 'hold_fraud_alert' | 'none';
+  orderDecision?: 'auto_create' | 'hold_admin_review' | 'hold_fraud_alert' | 'none';
   orderNumber?: string;
   signedMeta?: boolean;
   outboundDispatched?: boolean;
@@ -31,7 +32,7 @@ export function socialOrder(item: PendingWebhookSyncItem, customerId: string, ow
   product: Pick<Product, 'id' | 'stock' | 'price' | 'name'> | undefined, workspace: WorkspaceProfile): Order | undefined {
   const fields = item.extractedOrder;
   const risk = item.fraudCheck;
-  if (!fields?.isComplete || !risk?.passesThreshold || item.orderDecision !== 'auto_create' ||
+  if (workspace.adminReviewEnabled || !fields?.isComplete || !risk?.passesThreshold || item.orderDecision !== 'auto_create' ||
       !product || product.id !== fields.productId || product.stock < fields.quantity ||
       fields.quantity < 1 || !Number.isInteger(fields.quantity) || !fields.address || !fields.customerName ||
       !/^01[3-9]\d{8}$/.test(fields.phone) || risk.phone !== fields.phone) return;
@@ -68,11 +69,11 @@ export function automaticCallRequest(order: Order, workspace: WorkspaceProfile, 
   };
 }
 
-export type CallResult = { orderId: string; orderNumber: string; decision: 'confirmed' | 'cancelled' | 'no_answer'; summary: string };
+export type CallResult = { source?: 'messenger' | 'browser'; orderId: string; orderNumber: string; decision: 'confirmed' | 'cancelled' | 'no_answer'; summary: string };
 
 export function callResultPatch(order: Order, result: CallResult): Partial<Order> | undefined {
-  if (order.status !== 'pending' || order.callStatus !== 'calling' ||
+  if (order.status !== 'pending' || (!result.source && order.callStatus !== 'calling') ||
       result.orderId !== order.id || result.orderNumber !== order.orderNumber) return;
   return { status: result.decision === 'no_answer' ? 'pending' : result.decision,
-    callStatus: result.decision, callSummary: result.summary.slice(0, 400) };
+    callStatus: result.source && result.decision !== 'no_answer' ? 'not_required' : result.decision, callSummary: result.summary.slice(0, 400) };
 }

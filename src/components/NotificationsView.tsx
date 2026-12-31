@@ -122,6 +122,8 @@ export function NotificationsView({
           `Approved and created order for ${n.customerName}.`
         )
       );
+    } catch (error) {
+      setToast(String(error));
     } finally {
       setBusyId(null);
     }
@@ -154,7 +156,7 @@ export function NotificationsView({
       setToast(
         t(
           lang,
-          `${advProvider.toUpperCase()} অগ্রিম (${data.trxId}) যাচাই করে ${n.customerName}-এর অর্ডার কনফার্ম হয়েছে।`,
+          `${advProvider.toUpperCase()} অগ্রিম (${data.trxId}) যাচাই করে ${n.customerName}-এর অর্ডার পেন্ডিং রাখা হয়েছে।`,
           `Verified ${advProvider.toUpperCase()} advance (${data.trxId}) and unlocked order for ${n.customerName}.`
         )
       );
@@ -218,8 +220,8 @@ export function NotificationsView({
             <p className="text-xs text-[#444746] mt-1">
               {t(
                 lang,
-                `অর্ডার তৈরির আগে Pathao, Steadfast ও RedX ইতিহাস যাচাই হয়। ডেলিভারি সাকসেস রেট ${FRAUD_SUCCESS_THRESHOLD}% বা বেশি হলে AI অটো অর্ডার করবে, নাহলে এখানে অ্যাডমিন নোটিফিকেশন আসবে।`,
-                `Checks Pathao, Steadfast & RedX history before order creation. Success rate >= ${FRAUD_SUCCESS_THRESHOLD}% auto-creates the order; below ${FRAUD_SUCCESS_THRESHOLD}% triggers an admin alert here.`
+                `অ্যাডমিন রিভিউ চালু থাকলে নতুন সোশ্যাল অর্ডার এখানে অনুমোদন করুন। ঝুঁকিপূর্ণ অর্ডারও এখানে আসবে।`,
+                `Approve social orders here when Admin review is on. Flagged orders also appear here.`
               )}
             </p>
           </div>
@@ -358,7 +360,7 @@ export function NotificationsView({
             [
               { id: 'all', bn: 'সবগুলো', en: 'All' },
               { id: 'unread', bn: `অপঠিত (${unreadCount})`, en: `Unread (${unreadCount})` },
-              { id: 'fraud_alert', bn: 'ফ্রড অ্যালার্ট', en: 'Fraud Alerts' },
+              { id: 'fraud_alert', bn: 'অর্ডার রিভিউ', en: 'Order reviews' },
               { id: 'approved', bn: 'অনুমোদিত', en: 'Approved' },
               { id: 'rejected', bn: 'বাতিল', en: 'Rejected' },
             ] as const

@@ -115,13 +115,14 @@ service cloud.firestore {
 
     function isValidWorkspace(data, userId) {
       return data.keys().hasAll(['ownerId', 'businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'costPerReply', 'deliveryInsideDhaka', 'deliveryOutsideDhaka', 'subscriptionPlan', 'widgetKey', 'allowedDomain', 'productApiUrl', 'productApiLastSyncAt', 'productApiSyncInterval', 'channels', 'fraudThreshold', 'advanceChargeAmount', 'soundAlertsEnabled', 'pushAlertsEnabled', 'bkashTestMode', 'nagadTestMode', 'smsTestMode', 'autoCallEnabled', 'autoCallTestMode', 'smsProvider', 'voiceCallProvider', 'whatsappCatalogEnabled', 'shopifyDomain', 'wooCommerceUrl', 'voiceGreetingBn', 'voiceDetailsBn', 'voicePromptBn', 'voiceGender', 'voiceName', 'voiceEngine', 'voiceStylePreset', 'voiceStylePrompt', 'customVoiceId', 'customVoiceLabel', 'useCustomRecordingGreeting', 'smsConfirmedTemplate', 'smsCourierTemplate', 'fraudNetworkOptIn', 'widgetPrimaryColor', 'widgetPosition', 'widgetOffset', 'widgetGreeting', 'widgetLogoUrl', 'widgetPrompts', 'widgetAutoContext', 'metaPixelId', 'metaCapiEnabled', 'metaCapiEvents', 'outboundWebhookUrl', 'outboundWebhookEnabled', 'outboundWebhookEvents', 'customModelKeyEnabled', 'customModelApiKey', 'customModelProvider', 'customModelEndpoint', 'brandAppName', 'prepaidBalanceBdt', 'monthToDateSpendBdt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'costPerReply', 'deliveryInsideDhaka', 'deliveryOutsideDhaka', 'subscriptionPlan', 'widgetKey', 'allowedDomain', 'productApiUrl', 'productApiLastSyncAt', 'productApiSyncInterval', 'channels', 'fraudThreshold', 'advanceChargeAmount', 'soundAlertsEnabled', 'pushAlertsEnabled', 'bkashTestMode', 'nagadTestMode', 'smsTestMode', 'adminReviewEnabled', 'autoCallEnabled', 'autoCallTestMode', 'smsProvider', 'voiceCallProvider', 'whatsappCatalogEnabled', 'shopifyDomain', 'wooCommerceUrl', 'voiceGreetingBn', 'voiceDetailsBn', 'voicePromptBn', 'voiceGender', 'voiceName', 'voiceEngine', 'voiceStylePreset', 'voiceStylePrompt', 'customVoiceId', 'customVoiceLabel', 'useCustomRecordingGreeting', 'smsConfirmedTemplate', 'smsCourierTemplate', 'fraudNetworkOptIn', 'widgetPrimaryColor', 'widgetPosition', 'widgetOffset', 'widgetGreeting', 'widgetLogoUrl', 'widgetPrompts', 'widgetAutoContext', 'metaPixelId', 'metaCapiEnabled', 'metaCapiEvents', 'outboundWebhookUrl', 'outboundWebhookEnabled', 'outboundWebhookEvents', 'customModelKeyEnabled', 'customModelApiKey', 'customModelProvider', 'customModelEndpoint', 'brandAppName', 'prepaidBalanceBdt', 'monthToDateSpendBdt', 'createdAt', 'updatedAt'])
         && data.ownerId == userId
         && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
         && data.businessType in ['ecommerce', 'service', 'hybrid']
         && data.agentTone in ['friendly', 'professional', 'sales']
         && data.defaultLang in ['bn', 'en', 'banglish']
         && data.autoReplyEnabled is bool
+        && isOptBool(data, 'adminReviewEnabled')
         && data.creditsRemaining is number && data.creditsRemaining >= 0
         && data.totalRepliesUsed is number && data.totalRepliesUsed >= 0
         && (!('subscriptionPlan' in data) || data.subscriptionPlan in ['payg', 'starter', 'growth', 'pro'])
@@ -415,7 +416,7 @@ service cloud.firestore {
       allow update: if isAllowedTenantWrite(userId) && isValidId(userId) && isValidWorkspace(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'costPerReply', 'deliveryInsideDhaka', 'deliveryOutsideDhaka', 'subscriptionPlan', 'widgetKey', 'allowedDomain', 'productApiUrl', 'productApiLastSyncAt', 'productApiSyncInterval', 'channels', 'fraudThreshold', 'advanceChargeAmount', 'soundAlertsEnabled', 'pushAlertsEnabled', 'bkashTestMode', 'nagadTestMode', 'smsTestMode', 'autoCallEnabled', 'autoCallTestMode', 'smsProvider', 'voiceCallProvider', 'whatsappCatalogEnabled', 'shopifyDomain', 'wooCommerceUrl', 'voiceGreetingBn', 'voiceDetailsBn', 'voicePromptBn', 'voiceGender', 'voiceName', 'voiceEngine', 'voiceStylePreset', 'voiceStylePrompt', 'customVoiceId', 'customVoiceLabel', 'useCustomRecordingGreeting', 'smsConfirmedTemplate', 'smsCourierTemplate', 'fraudNetworkOptIn', 'widgetPrimaryColor', 'widgetPosition', 'widgetOffset', 'widgetGreeting', 'widgetLogoUrl', 'widgetPrompts', 'widgetAutoContext', 'metaPixelId', 'metaCapiEnabled', 'metaCapiEvents', 'outboundWebhookUrl', 'outboundWebhookEnabled', 'outboundWebhookEvents', 'customModelKeyEnabled', 'customModelApiKey', 'customModelProvider', 'customModelEndpoint', 'brandAppName', 'prepaidBalanceBdt', 'monthToDateSpendBdt', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'costPerReply', 'deliveryInsideDhaka', 'deliveryOutsideDhaka', 'subscriptionPlan', 'widgetKey', 'allowedDomain', 'productApiUrl', 'productApiLastSyncAt', 'productApiSyncInterval', 'channels', 'fraudThreshold', 'advanceChargeAmount', 'soundAlertsEnabled', 'pushAlertsEnabled', 'bkashTestMode', 'nagadTestMode', 'smsTestMode', 'adminReviewEnabled', 'autoCallEnabled', 'autoCallTestMode', 'smsProvider', 'voiceCallProvider', 'whatsappCatalogEnabled', 'shopifyDomain', 'wooCommerceUrl', 'voiceGreetingBn', 'voiceDetailsBn', 'voicePromptBn', 'voiceGender', 'voiceName', 'voiceEngine', 'voiceStylePreset', 'voiceStylePrompt', 'customVoiceId', 'customVoiceLabel', 'useCustomRecordingGreeting', 'smsConfirmedTemplate', 'smsCourierTemplate', 'fraudNetworkOptIn', 'widgetPrimaryColor', 'widgetPosition', 'widgetOffset', 'widgetGreeting', 'widgetLogoUrl', 'widgetPrompts', 'widgetAutoContext', 'metaPixelId', 'metaCapiEnabled', 'metaCapiEvents', 'outboundWebhookUrl', 'outboundWebhookEnabled', 'outboundWebhookEvents', 'customModelKeyEnabled', 'customModelApiKey', 'customModelProvider', 'customModelEndpoint', 'brandAppName', 'prepaidBalanceBdt', 'monthToDateSpendBdt', 'updatedAt']);
       allow delete: if false;
 
       match /products/{productId} {
@@ -751,6 +752,14 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
         && data.createdAt is string && data.createdAt.size() <= 60
         && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    match /confirmation_policy/global {
+      allow get: if isVerified();
+      allow create, update: if isVerified() && isSuperAdmin()
+        && incoming().keys().hasOnly(['messenger', 'browser', 'mobile', 'delayMinutes'])
+        && incoming().messenger is bool && incoming().browser is bool && incoming().mobile is bool
+        && incoming().delayMinutes is int && incoming().delayMinutes >= 1 && incoming().delayMinutes <= 720;
     }
 
     match /platform_settings/{settingId} {

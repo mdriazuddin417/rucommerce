@@ -95,6 +95,7 @@ export interface WorkspaceProfile {
   bkashTestMode?: boolean;
   nagadTestMode?: boolean;
   smsTestMode?: boolean;
+  adminReviewEnabled?: boolean;
   autoCallEnabled?: boolean;
   autoCallTestMode?: boolean;
   smsProvider?: import('./utils/bdProviders').BdSmsProviderId;

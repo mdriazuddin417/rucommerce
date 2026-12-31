@@ -244,6 +244,7 @@ export function parseMetaWebhookPayload(payload: unknown): NormalizedWebhookEven
         const quickReply = (message.quick_reply as Record<string, unknown> | undefined) || {};
         if (message.is_echo === true || (entryId && sender.id === entryId)) continue;
         const text =
+          (typeof postback.payload === 'string' && /^RU:(?:order:|details:|more$|confirm:|cancel:)/.test(postback.payload) && postback.payload) ||
           (typeof message.text === 'string' && message.text.trim()) ||
           (typeof postback.title === 'string' && postback.title.trim()) ||
           (typeof postback.payload === 'string' && postback.payload.trim()) ||

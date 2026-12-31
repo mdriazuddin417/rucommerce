@@ -1,3 +1,4 @@
+import { ConfirmationSettings } from './ConfirmationSettings';
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
@@ -827,6 +828,8 @@ export function SuperAdminView({
       </div>
         </>
       )}
+
+      {superTab === 'order_confirmation' && <ConfirmationSettings lang={lang} isSandbox={isSandbox} />}
 
       {superTab === 'all_costs' && (
         <SuperAdminAllCostsPage

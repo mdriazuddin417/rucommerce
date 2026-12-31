@@ -25,9 +25,22 @@ test('Messenger retry → one response → pending order → one voice request �
     import { getAuth } from 'firebase-admin/auth';
     const app = initializeApp({ projectId: 'demo-order-flow' });
     getAuth(app).verifyIdToken = async () => ({ uid: 'shop-owner' });
+    let reviewSaved = false;
     globalThis.fetch = async (url, options) => {
+      if (String(url).startsWith('https://firestore.googleapis.com/v1/projects/demo-order-flow/databases/(default)/documents/users/shop-owner/')) {
+        if (options.headers.Authorization !== 'Bearer fixture') throw Error('Wrong review credentials');
+        const notification = url.includes('/notifications/hold_');
+        const status = notification ? (reviewSaved ? 'approved' : 'unread') : 'pending';
+        if (notification) reviewSaved = true;
+        return Response.json({ fields: { status:{stringValue:status}, phone:{stringValue:'01712345678'},
+          orderNumber:{stringValue:'AP-1001'},productId:{stringValue:'b'} } });
+      }
       if (String(url).startsWith('https://graph.facebook.com/')) {
-        console.log('MOCK_REPLY');
+        const body = JSON.parse(options.body);
+        console.log('MOCK_REPLY', JSON.stringify(body.message));
+        if (body.message.attachment?.payload.elements[0].image_url?.endsWith('broken.png')) {
+          return Response.json({ error: { code: 100 } }, { status: 400 });
+        }
         return Response.json({ message_id: 'fake' });
       }
       if (String(url) === 'https://voice.example.org/calls') {
@@ -67,7 +80,7 @@ test('Messenger retry → one response → pending order → one voice request �
   }
   const send = (mid, text, perShop = false) => {
     const payload = { object: 'page', entry: [{ id: '12345', messaging: [{ sender: { id: 'customer1' },
-      recipient: { id: '12345' }, message: { mid, text } }] }] };
+      recipient: { id: '12345' }, ...(typeof text === 'string' ? {message: {mid,text}} : {postback: {mid,...text}}) }] }] };
     const sig = createHmac('sha256', 'test-secret').update(JSON.stringify(payload)).digest('hex');
     return api('webhooks/meta' + (perShop ? '/' + shopKey : ''), payload, { 'x-hub-signature-256': 'sha256=' + sig });
   };
@@ -113,4 +126,51 @@ test('Messenger retry → one response → pending order → one voice request �
   assert.equal(after.length, 1);
   assert.equal(after[0].orderDecision, 'none');
   assert.doesNotMatch(after[0].replyText, /confirmed|WH-/i);
+
+  const catalog = [
+    { id: 'tee', name: 'Tee', sku: 'TEE', stock: 4, price: 600 },
+    { id: 'a', name: 'Power bank A', sku: 'PB-A', stock: 2, price: 1500, imageUrl: 'https://shop.example.org/a.png' },
+    { id: 'b', name: 'Power bank B', sku: 'PB-B', stock: 3, price: 1600, imageUrl: 'https://shop.example.org/b.png', description: 'USB-C, 22.5W' },
+  ];
+  await api('integrations/sync-shop', {widgetKey: shopKey, products: catalog, adminReviewEnabled:true});
+  await send('list', 'give me some power bank list');
+  const card = JSON.parse(output.split('MOCK_REPLY ').at(-1).split('\n')[0]).attachment.payload;
+  assert.equal(card.template_type, 'generic');
+  assert.equal(card.elements.length, 2);
+  assert.equal(card.elements[1].image_url, catalog[2].imageUrl);
+  const [details, buy] = card.elements[1].buttons;
+  await send('detail', details);
+  assert.match((await events()).pendingSync[0].replyText,/USB-C/);
+  await send('offer','can you do 1400?');
+  await send('ask','ask the shop');
+  const [handoff] = (await events()).pendingSync;
+  assert.equal(handoff.needsHumanTransfer, true);
+  assert.match(handoff.handoffReason, /PB-B.*1400/);
+  assert.equal(handoff.orderDecision,'none');
+  await send('select', buy);
+  await send('select', buy, true);
+  assert.match((await events()).pendingSync[0].replyText, /name/);
+  await send('contact', 'Nadia\n01712345678\nComilla');
+  const [review] = (await events()).pendingSync;
+  assert.equal(review.extractedOrder.productId, 'b');
+  assert.equal(review.orderDecision, 'hold_admin_review');
+  assert.equal(review.orderNumber, undefined);
+  assert.match(review.replyText, /review/);
+  const approved = { ...request, eventId: review.id, orderNumber:'AP-1001', orderId:'ord_' + review.id };
+  await api('calls/initiate', approved, {}, 403);
+  await api('integrations/channels/ack-sync', {shopKey,itemIds:[review.id]});
+  await api('calls/initiate', approved, {}, 403);
+  await api('calls/initiate', {...approved,adminApproved:true,phone:'01712345679'}, {}, 403);
+  await api('calls/initiate', {...approved,adminApproved:true}, {}, 403);
+  await api('calls/initiate', {...approved,adminApproved:true});
+  await api('calls/initiate', {...approved,adminApproved:true}, {}, 403);
+  assert.equal(output.split('MOCK_CALL').length - 1, 2);
+
+  catalog[1].imageUrl = 'https://shop.example.org/broken.png';
+  await api('integrations/sync-shop', {widgetKey:shopKey,products:catalog,adminReviewEnabled:false});
+  await send('fallback', 'show power banks');
+  assert.match(JSON.parse(output.split('MOCK_REPLY ').at(-1).split('\n')[0]).text, /1. Power bank A/);
+  await send('order', 'order 2');
+  await send('checkout', 'Nadia\n01712345678\nComilla');
+  assert.equal((await events()).pendingSync[0].orderDecision, 'auto_create');
 });

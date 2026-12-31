@@ -1,3 +1,4 @@
+import { catalogTurn, optionIndex, selection, shoppingLanguage, shoppingRequest } from './catalogShopping';
 import { calculateOrderTotals } from './commerce';
 
 export interface CatalogPromptProduct {
@@ -10,11 +11,14 @@ export interface CatalogPromptProduct {
   sizes?: string;
   color?: string;
   description?: string;
+  imageUrl?: string;
 }
 
 export interface ChatTurnForPrompt {
   sender: string;
   text: string;
+  catalogIds?: string[];
+  remainingIds?: string[];
 }
 
 const TOKEN_SYNONYMS: Record<string, string[]> = {
@@ -113,33 +117,6 @@ export function formatCompactCatalogLine(p: CatalogPromptProduct): string {
   return parts.join(' | ');
 }
 
-function extractNumberedProductNamesFromHistory(history: ChatTurnForPrompt[]): string[] {
-  for (let i = history.length - 1; i >= 0; i--) {
-    const turn = history[i];
-    if (turn.sender === 'customer') continue;
-    const lines = String(turn.text || '').split('\n');
-    const numbered: string[] = [];
-    for (const line of lines) {
-      const m = line.match(/^\s*(\d+)[.)]\s+(.+?)(?:\s+[—\-–]\s+৳|$)/);
-      if (m && m[2]) {
-        numbered.push(m[2].trim());
-      }
-    }
-    if (numbered.length > 0) return numbered;
-  }
-  return [];
-}
-
-function detectOrdinalIndex(text: string): number | null {
-  const lower = text.toLowerCase();
-  if (/\b(1st|first)\b|প্রথম|১ম/.test(lower)) return 0;
-  if (/\b(2nd|second)\b|দ্বিতীয়|২য়/.test(lower)) return 1;
-  if (/\b(3rd|third)\b|তৃতীয়|৩য়/.test(lower)) return 2;
-  if (/\b(4th|fourth)\b|চতুর্থ|৪র্থ/.test(lower)) return 3;
-  if (/\b(5th|fifth)\b|পঞ্চম|৫ম/.test(lower)) return 4;
-  return null;
-}
-
 export function extractAddressFromText(text: string): string {
   const explicitAddr = text.match(/(?:address|ঠিকানা|location|লোকেশন|এলাকা)\s*[:=]\s*([^\n,]+(?:,[^\n,]+)?)/i);
   if (explicitAddr && explicitAddr[1]) {
@@ -166,32 +143,10 @@ export interface OrderFields {
 
 const digits = (text: string) => text.replace(/[০-৯]/g, d => String(d.charCodeAt(0) - 0x09e6));
 const phonePattern = /(?<!\d)(?:\+?88)?(01[3-9](?:[ -]?\d){8})(?!\d)/;
-const qtyPattern = /(?:qty|quantity|পরিমাণ)\s*[:=]?\s*(\d+)|(\d+)\s*(?:qty|quantity|pcs?|pieces?|পিস|টা|টি)/i;
-const orderIntent = /\b(order|buy|nibo|nebo|kinbo|chai|checkout)\b|কিনতে|নেব|নিব|অর্ডার|পাঠান/i;
+const qtyPattern = /(?:qty|quantity|পরিমাণ)\s*(?:[:=]|to)?\s*(\d+)|(\d+)\s*(?:qty|quantity|pcs?|pieces?|পিস|টা|টি)/i;
+const orderIntent = /\b(order|buy|nibo|nebo|kinbo|chai|checkout|take it|choose|select|i.ll take)\b|কিনতে|নেব|নিব|অর্ডার|পাঠান/i;
 const stopOrder = /\b(cancel|stop|refund|don't|do not|not now|lagbe na|nibo na)\b|বাতিল|লাগবে না|চাই না|করব না|নেব না|নিব না/i;
 const howToOrder = /^(?:how (?:do i |can i |to )?(?:place (?:an? )?)?order|ক[িী]ভাবে অর্ডার করব[ো]?|kivabe order korbo)[?!. ]*$/i;
-
-function selectedProduct<T extends CatalogPromptProduct>(products: T[], history: ChatTurnForPrompt[], turns: string[]) {
-  const options = extractNumberedProductNamesFromHistory(history);
-  for (const turn of [...turns].reverse()) {
-    const text = turn.toLowerCase();
-    const ordinal = /^\d{1,2}$/.test(text) ? Number(text) - 1 : detectOrdinalIndex(text);
-    if (ordinal !== null && options[ordinal]) {
-      const name = options[ordinal].toLowerCase();
-      const matches = products.filter(p => p.name.toLowerCase().startsWith(name) || name.startsWith(p.name.toLowerCase()));
-      if (matches.length === 1) return matches[0];
-    }
-    const exact = products.filter(p => (p.name.trim() && text.includes(p.name.toLowerCase())) ||
-      (p.sku && p.sku.length > 2 && text.split(/[\s,!?]+/).includes(p.sku.toLowerCase())));
-    if (exact.length === 1) return exact[0];
-    if (exact.length > 1) return null;
-    if (phonePattern.test(text) || extractAddressFromText(text)) continue;
-    const words = text.match(/[\p{L}\p{M}\d-]+/gu)?.filter(w => w.length >= 3 && !STOP_WORDS.has(w)) || [];
-    const matches = products.filter(p => words.some(w => p.name.toLowerCase().split(/\s+/).includes(w)));
-    if (matches.length === 1) return matches[0];
-  }
-  return null;
-}
 
 type TurnParams<T> = {
   products: T[];
@@ -199,31 +154,38 @@ type TurnParams<T> = {
   history?: ChatTurnForPrompt[];
   deliveryInsideDhaka: number;
   deliveryOutsideDhaka: number;
-  model?: { extractedOrder?: OrderFields };
 };
 
 // Read contact details only from the customer. A price, example phone or address in
 // the assistant's own messages is never evidence for placing an order.
 export function collectChannelOrder<T extends CatalogPromptProduct>(params: TurnParams<T>) {
   const all = params.history || [];
+  if (catalogTurn(params)) return;
   const boundary = all.findLastIndex(h => h.sender === 'customer' ? stopOrder.test(h.text)
     : /WH-[A-Z0-9]+|সফলভাবে (?:গ্রহণ|কনফার্ম)|pending confirmation/i.test(h.text));
-  const history = all.slice(boundary + 1);
+  const active = all.slice(boundary + 1);
+  const lastList = active.findLastIndex(h => h.sender === 'ai' && (h.catalogIds || /^\d+[.)] .+? [—–-] ৳/m.test(h.text)));
+  const history = active.slice(Math.max(0, lastList));
   const message = digits(params.message.trim());
   const turns = [...history.filter(h => h.sender === 'customer').map(h => digits(h.text.trim())), message];
-  const english = !/[\u0980-\u09ff]/.test(turns.join(' ')) && !/\b(nibo|nebo|kinbo|kivabe|chai|korbo)\b/i.test(turns.join(' '));
+  const english = !shoppingLanguage(history, message);
   const ask = (bn: string, en: string) => english ? en : bn;
-  const product = selectedProduct(params.products, history, turns);
-  const question = (reply: string) => ({ reply, intent: 'order_collect' as const, matchedProduct: product, extractedOrder: undefined });
+  const product = selection(params.products, history, message);
+  const changed = product && /(?:switch|change|instead|বদল|পরিবর্তন)/i.test(message);
+  const question = (reply: string) => ({ reply: changed ? product.name + ' · ৳' + product.price + '\n' + reply : reply, intent: 'order_collect' as const, matchedProduct: product, extractedOrder: undefined });
   if (/\b(order status|where is my order|track my order|confirm koren)\b|অর্ডার.*(?:অবস্থা|কোথায়)/i.test(message)) return;
   if (stopOrder.test(message)) return question(ask('ঠিক আছে, নতুন অর্ডার করছি না।', 'Understood. I won’t place a new order.'));
   if (howToOrder.test(message) && !product) {
     return question(ask('এখানেই অর্ডার করতে পারবেন। কোন পণ্যটি নিতে চান? নাম বা কোডটি পাঠাবেন?', 'You can order right here. Which item would you like? Send its name or code.'));
   }
-  const text = turns.join('\n');
-  const model = params.model?.extractedOrder;
+  // Never parse a catalog ID as contact data, a size or a requested quantity.
+  const selectedAt = lastList < 0 ? 0 : turns.findIndex(t =>
+    optionIndex(t) !== null || /^RU:(order|details):/.test(t) || !!selection(params.products, [history[0]], t));
+  const details = turns.map((t, i) => i < selectedAt || /^RU:/.test(t) ? '' : t);
+  const text = details.join('\n');
+  if (/\b(?:human|agent|admin|complaint|refund|damage|return|help|thank|thanks|hello|hi|shipping|delivery|warranty)\b|অভিযোগ|মানুষ|ধন্যবাদ|ডেলিভারি চার্জ/i.test(message)) return;
   const phone = [...text.matchAll(new RegExp(phonePattern, 'g'))].at(-1)?.[1].replace(/\D/g, '') || '';
-  const buying = turns.some(t => orderIntent.test(t) && !howToOrder.test(t) && !/status|track|where|অবস্থা|কোথায়/i.test(t)) ||
+  const buying = (product && turns.some(t => /\bi want\b/i.test(t) && !shoppingRequest(t))) || turns.some(t => !/^RU:details:/.test(t) && orderIntent.test(t) && !howToOrder.test(t) && !/status|track|where|অবস্থা|কোথায়/i.test(t)) ||
     (Boolean(product || phone) && turns.some(t => howToOrder.test(t)));
   if (!buying && !howToOrder.test(message)) return;
   if (/[?？]|\b(price|cost|stock|charge|koto|when|why|status)\b|দাম|কত|কবে|স্ট্যাটাস/i.test(message) && !howToOrder.test(message) && !orderIntent.test(message)) return;
@@ -236,14 +198,31 @@ export function collectChannelOrder<T extends CatalogPromptProduct>(params: Turn
   if (!Number.isSafeInteger(quantity) || quantity < 1 || !(product.stock >= quantity)) {
     return question(ask(`এই মুহূর্তে ${product.name} আছে ${product.stock}টি। অন্য কোনো পণ্য দেখাব?`, `We have ${product.stock} of ${product.name} available. Would you like another option?`));
   }
-  const supplied = (value?: string) => typeof value === 'string' && text.toLowerCase().includes(value.trim().toLowerCase()) ? value.trim() : '';
-  const lines = text.replace(new RegExp(phonePattern, 'g'), '\n').split(/[\n,;]+/).map(l => l.trim()).filter(Boolean);
-  const nameLine = [...lines].reverse().find(l => !orderIntent.test(l) && !extractAddressFromText(l) && detectOrdinalIndex(l) === null &&
-    !/^(?:delivery|price|can |what |how |which |size|color|show |list |কত|দাম|সাইজ|ডেলিভারি|হ্যাঁ|জি|ধন্যবাদ)/i.test(l) &&
-    !product.name.toLowerCase().includes(l.toLowerCase()) && !/^(hi|hello|yes|ok|first|second|thanks|thank you|please|হ্যাঁ|জি|ধন্যবাদ)\b/i.test(l) &&
-    /^(?:name\s*[:=]?|নাম\s*[:=]?)?\s*[\p{L}\p{M}. ]{2,60}$/iu.test(l));
-  const customerName = (supplied(model?.customerName) || nameLine?.replace(/^(?:name|নাম)\s*[:=]?\s*/i, '') || '').slice(0, 120);
-  const address = (supplied(model?.address) || [...turns].reverse().map(t => {
+  // A product question, button title or model guess is never buyer identity.
+  const sizes = String(product.sizes || '').split(/[,/|]/).map(s => s.trim()).filter(Boolean);
+  const nameFrom = (line: string) => {
+    const name = line.replace(/^(?:my name is |name\s*[:=]|আমার নাম |নাম\s*[:=])\s*/i, '').trim();
+    if (!/^[\p{L}\p{M}.' -]{2,60}$/u.test(name) || name.split(/\s+/).length > 5 ||
+        shoppingRequest(name) || orderIntent.test(name) || extractAddressFromText(name) || optionIndex(name) !== null ||
+        /^(hi|hello|ok|yes|no|please|thanks?|thank you|হ্যাঁ|জি|ধন্যবাদ|আচ্ছা|ঠিক আছে)$|^(?:how|give|what|when|can|is|do|i|send|where|এটা|আমাকে|কত|কি|কী)\s/i.test(name) ||
+        sizes.some(s => s.toLowerCase() === name.toLowerCase()) ||
+        params.products.some(p => p.name.toLowerCase().includes(name.toLowerCase()) || p.sku?.toLowerCase() === name.toLowerCase())) return '';
+    return name;
+  };
+  const priorReplies = [...history.flatMap((h, i) => h.sender === 'customer' ? [history[i-1]] : []), history.at(-1)];
+  const customerName = [...details].reverse().map((t, i) => {
+    const beforePhone = t.split(phonePattern)[0].split(/[\n,;]+/).map(l => l.trim()).filter(Boolean);
+    const labeled = beforePhone.find(l => /^(?:my name is |name\s*[:=]|আমার নাম |নাম\s*[:=])/i.test(l));
+    if (labeled) return nameFrom(labeled);
+    const before = turns.slice(0, turns.length - i - 1);
+    const previous = priorReplies.at(-1 - i);
+    const askedForName = previous?.sender === 'ai' && /what name|কার নামে|আপনার নাম/i.test(previous.text);
+    const afterSelection = before.some(line => orderIntent.test(line) || howToOrder.test(line) || /\bi want\b/i.test(line));
+    if (!phonePattern.test(t) && !askedForName &&
+        (!afterSelection || (previous?.sender === 'ai' && /[?？]/.test(previous.text)))) return '';
+    return nameFrom(beforePhone[0] || '');
+  }).find(Boolean) || '';
+  const address = ([...details].reverse().map(t => {
     if (/[?？]|\b(?:charge|cost|fee|price)\b|চার্জ|কত/i.test(t)) return '';
     const rest = t.replace(phonePattern, '\n').replace(qtyPattern, '').trim();
     const line = rest.split('\n').find(l => extractAddressFromText(l))?.trim();
@@ -251,8 +230,7 @@ export function collectChannelOrder<T extends CatalogPromptProduct>(params: Turn
     return (!orderIntent.test(line) && !/^(?:address|ঠিকানা|location|and )/i.test(line) ? line.replace(customerName, '') : extractAddressFromText(line))
       .replace(/^[ ,]+|[ ,]+$/g, '');
   }).find(Boolean) || '').slice(0, 300);
-  const sizes = String(product.sizes || '').split(/[,/|]/).map(s => s.trim()).filter(Boolean);
-  const size = sizes.find(s => text.toLowerCase().split(/[\s,]+/).includes(s.toLowerCase())) || supplied(model?.size).slice(0, 60);
+  const size = [...details].reverse().map(t => sizes.find(s => t.toLowerCase().split(/[\s,]+/).includes(s.toLowerCase()))).find(Boolean) || '';
   if (sizes.length > 1 && !sizes.some(s => s.toLowerCase() === size.toLowerCase())) {
     return question(ask(`কোন সাইজটি নেবেন? ${sizes.join(', ')} আছে।`, `Which size would you like? We have ${sizes.join(', ')}.`));
   }
@@ -272,23 +250,21 @@ export function collectChannelOrder<T extends CatalogPromptProduct>(params: Turn
 }
 
 export function buildFallbackChannelReply<T extends CatalogPromptProduct>(params: TurnParams<T>) {
+  const options = catalogTurn(params);
+  if (options) return options;
   const order = collectChannelOrder(params);
   if (order) return order;
   const { message, history = [] } = params;
-  const english = !/[\u0980-\u09ff]/.test(message);
+  const english = !shoppingLanguage(history, message);
   const answer = (bn: string, en: string) => ({ reply: english ? en : bn, intent: 'faq' as const, matchedProduct: null, extractedOrder: undefined });
   if (/delivery|shipping|ডেলিভারি/i.test(message)) {
     return answer(`ঢাকার ভেতরে ৳${params.deliveryInsideDhaka}, বাইরে ৳${params.deliveryOutsideDhaka}।`, `Delivery is ৳${params.deliveryInsideDhaka} inside Dhaka and ৳${params.deliveryOutsideDhaka} elsewhere.`);
   }
   if (/^(thanks?|thank you|ধন্যবাদ)[!. ]*$/i.test(message)) return answer('আপনাকেও ধন্যবাদ!', 'You’re welcome!');
   if (/^(hi|hello|hey|হ্যালো|হাই)[!. ]*$/i.test(message)) return answer('হ্যালো! কী খুঁজছেন?', 'Hi! What are you looking for?');
-  const selected = selectedProduct(params.products, history, [...history.filter(h => h.sender === 'customer').map(h => h.text), message]);
+  const selected = selection(params.products, history, message);
   if (selected) return answer(`${selected.name} এর দাম ৳${selected.price}। স্টকে আছে ${selected.stock}টি।`, `${selected.name} costs ৳${selected.price}. We have ${selected.stock} in stock.`);
-  if (!/list|catalog|products|লিস্ট|তালিকা|দেখান/i.test(message)) return answer('আরেকটু বিস্তারিত বলবেন?', 'Could you tell me a little more?');
-  const candidates = selectRelevantCatalogProducts(params.products, message, history, 5);
-  if (!candidates.length) return answer('এই মুহূর্তে পণ্যের তালিকা পাওয়া যাচ্ছে না।', 'The catalog is unavailable right now.');
-  const list = candidates.map((p,i) => `${i+1}. ${p.name} — ৳${p.price}`).join('\n');
-  return answer(`${list}\nকোনটি দেখতে চান?`, `${list}\nWhich one would you like to see?`);
+  return answer('আরেকটু বিস্তারিত বলবেন?', 'Could you tell me a little more?');
 }
 
 export function truncateForChannelDispatch(text: string, channel: 'facebook_page' | 'messenger' | 'whatsapp' | 'instagram'): string {

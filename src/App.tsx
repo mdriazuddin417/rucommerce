@@ -1,3 +1,4 @@
+import { shoppingRequest } from './utils/catalogShopping';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell, type SuperAdminTab } from './components/AppShell';
@@ -152,6 +153,7 @@ function WorkspaceApp() {
           businessName: data.workspace.businessName,
           agentTone: data.workspace.agentTone,
           fraudThreshold: data.workspace.fraudThreshold,
+          adminReviewEnabled: Boolean(data.workspace.adminReviewEnabled),
           defaultLang: data.workspace.defaultLang,
           deliveryInsideDhaka: data.workspace.deliveryInsideDhaka,
           deliveryOutsideDhaka: data.workspace.deliveryOutsideDhaka,
@@ -169,6 +171,7 @@ function WorkspaceApp() {
     data.products,
     data.workspace.agentTone,
     data.workspace.fraudThreshold,
+    data.workspace.adminReviewEnabled,
     data.workspace.allowedDomain,
     data.workspace.businessName,
     data.workspace.channels,
@@ -319,12 +322,18 @@ function WorkspaceApp() {
     notif: AdminNotification,
     advanceProof?: { provider: 'bkash' | 'nagad'; trxId: string }
   ) => {
-    const matchedProd =
-      (notif.productId && data.products.find((p) => p.id === notif.productId)) ||
-      data.products.find((p) => notif.productName && p.name.toLowerCase().includes(notif.productName.toLowerCase())) ||
-      data.products[0];
-    const qty = Math.max(1, notif.quantity || 1);
-    const addr = notif.address || 'Dhaka';
+    const matches = data.products.filter(p => notif.productId
+      ? p.id === notif.productId : p.name.toLowerCase() === notif.productName?.toLowerCase());
+    const matchedProd = matches.length === 1 ? matches[0] : undefined;
+    const qty = notif.quantity || 0;
+    const addr = notif.address?.trim();
+    const sizes = matchedProd?.sizes?.split(/[,/|]/).map(s => s.trim()).filter(Boolean) || [];
+    if (!matchedProd || !Number.isInteger(qty) || qty < 1 || qty > matchedProd.stock ||
+        !addr || !notif.phone?.trim() || !notif.customerName?.trim() || shoppingRequest(notif.customerName) ||
+        (sizes.length > 1 && !sizes.includes(notif.size || '')) ||
+        !['unread', 'read'].includes(notif.status)) {
+      throw new Error(lang === 'bn' ? 'পণ্য, স্টক, সাইজ ও ক্রেতার তথ্য যাচাই করুন।' : 'Check the exact product, stock, size and buyer details.');
+    }
     const totals = calculateOrderTotals(
       matchedProd?.price || 0,
       qty,
@@ -333,19 +342,19 @@ function WorkspaceApp() {
       data.workspace.deliveryOutsideDhaka
     );
     const orderNum = generateOrderNumber(data.orders.length);
-    await data.createOrder({
+    await data.approveOrder(notif, {
       orderNumber: orderNum,
       customerId: '',
-      customerName: notif.customerName || 'Customer',
-      phone: notif.phone || '01700000000',
+      customerName: notif.customerName,
+      phone: notif.phone,
       address: addr,
-      itemsSummary: notif.itemsSummary || `${notif.productName || matchedProd?.name || 'Item'} x ${qty}`,
+      itemsSummary: [matchedProd.name, notif.size, '×', qty].filter(Boolean).join(' '),
       productId: matchedProd?.id || '',
       quantity: qty,
       subtotal: totals.subtotal,
       deliveryCharge: totals.deliveryCharge,
       totalAmount: totals.totalAmount,
-      status: 'confirmed',
+      status: 'pending',
       courierProvider: 'none',
       trackingId: '',
       paymentMethod: advanceProof ? advanceProof.provider : 'cod',
@@ -354,7 +363,6 @@ function WorkspaceApp() {
       fraudScore: notif.successRate,
       sourceChannel: notif.sourceChannel || 'messenger',
     });
-    await data.updateNotification(notif.id, { status: 'approved' });
   };
 
   const isFreshShop =
@@ -553,6 +561,10 @@ function WorkspaceApp() {
           workspace={data.workspace}
           orders={data.orders}
           products={data.products}
+          onDeleteOrder={data.deleteOrder}
+          reviewCount={data.notifications.filter(n => (n.type === 'order_hold' || n.type === 'fraud_alert') &&
+            (n.status === 'unread' || n.status === 'read')).length}
+          onReview={() => setActiveTab('notifications')}
           fraudBlacklist={data.fraudBlacklist}
           onCreateOrder={data.createOrder}
           onUpdateOrder={data.updateOrder}
