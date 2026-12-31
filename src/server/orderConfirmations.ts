@@ -10,7 +10,7 @@ export type Invite = {
   result?: CallResult; synced?: boolean;
 };
 
-export function confirmationPrompt(row: Invite, origin: string) {
+export function confirmationPrompt(row: Invite, origin: string, voiceReady = true) {
   const { policy, bn } = row;
   const text = [row.orderNumber, row.items, '৳' + row.total,
     bn ? 'অর্ডারটি কি ঠিক আছে?' : 'Is this order correct?'].join('\n');
@@ -19,7 +19,10 @@ export function confirmationPrompt(row: Invite, origin: string) {
     buttons.push({ type:'postback', title:bn?'কনফার্ম':'Confirm', payload:'RU:confirm:' + row.buttonKey },
       { type:'postback', title:bn?'বাতিল':'Cancel', payload:'RU:cancel:' + row.buttonKey });
   }
-  if (policy.browser && origin) buttons.push({type:'web_url', title:bn?'ভয়েসে কথা বলুন':'Talk by voice', url:origin+'/confirm#'+row.token});
+  if (policy.browser && origin) {
+    const title = voiceReady ? (bn?'ভয়েসে কথা বলুন':'Talk by voice') : (bn?'অর্ডার দেখুন':'Review order');
+    buttons.push({type:'web_url',title,url:origin+'/confirm#'+row.token});
+  }
   return {text, buttons, template: {attachment:{type:'template',payload:{template_type:'button', text, buttons}}}};
 }
 
@@ -55,10 +58,15 @@ export class OrderConfirmations {
     return [...this.entries.values()].find(r=>r.buttonKey === key && r.policy.messenger &&
       r.shopKey === shopKey && r.page === page && r.sender === sender && r.expires > Date.now());
   }
+  byOrderNumber(number: string, shopKey: string, page: string, sender: string) {
+    const matches = [...this.entries.values()].filter(r=>r.orderNumber.toUpperCase() === number.toUpperCase() &&
+      r.policy.messenger && r.shopKey === shopKey && r.page === page && r.sender === sender && r.expires > Date.now());
+    return matches.length === 1 ? matches[0] : undefined;
+  }
   decide(row: Invite, choice: CustomerDecision, source: 'browser'|'messenger') {
     if (!this.active(row) || !row.policy[source]) return false;
     row.result = {orderId:row.orderId, orderNumber:row.orderNumber, source,
-      decision:choice==='review'?'no_answer':choice, summary:source+' · '+choice};
+      decision:choice, summary:source+' · '+choice};
     return true;
   }
   canDial(row: Invite, now=Date.now()) {

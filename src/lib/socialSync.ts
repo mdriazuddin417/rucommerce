@@ -107,7 +107,20 @@ export async function saveCallResult(db: Firestore, ownerId: string, result: Cal
         tx.update(product, { stock, updatedAt });
       }
     }
+    let notification: AdminNotification | undefined;
+    if (result.decision === 'review' || result.decision === 'no_answer') {
+      notification = {
+        id:'review_' + order.id, ownerId, type:'handoff', status:'unread',
+        title:result.decision === 'review' ? 'ক্রেতা সাহায্য চেয়েছেন · Customer requested help' : 'কলের উত্তর মেলেনি · Review order',
+        message:[order.orderNumber,order.customerName,order.itemsSummary].join(' · '),
+        customerName:order.customerName, phone:order.phone, address:order.address,
+        productId:order.productId || '', productName:'', quantity:order.quantity, size:'',
+        itemsSummary:order.itemsSummary, sourceChannel:order.sourceChannel,
+        successRate:order.fraudScore ?? 0, courierSummary:'', createdAt:updatedAt, updatedAt,
+      };
+      tx.set(doc(db,'users',ownerId,'notifications',notification.id),data(notification));
+    }
     tx.update(ref, { ...patch, updatedAt });
-    return { order: { ...order, ...patch, updatedAt }, stock };
+    return { order: { ...order, ...patch, updatedAt }, stock, notification };
   });
 }

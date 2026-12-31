@@ -229,7 +229,13 @@ const adminApp = firebaseProjectId
   : null;
 const adminAuth = adminApp ? getAuth(adminApp) : null;
 
-const WEBHOOK_STORE_DIR = path.resolve(__dirname, '.data');
+const WEBHOOK_STORE_DIR = path.resolve(__dirname, process.env.WEBHOOK_STORE_DIR?.trim() || '.data');
+for (const dir of ['public','dist']) {
+  const root = path.resolve(__dirname,dir);
+  if (WEBHOOK_STORE_DIR === root || WEBHOOK_STORE_DIR.startsWith(root+path.sep)) {
+    throw Error('WEBHOOK_STORE_DIR must be private, outside public and dist.');
+  }
+}
 const WEBHOOK_STORE_PATH = path.resolve(WEBHOOK_STORE_DIR, 'webhooks.json');
 const WEBHOOK_KEY_PATH = path.resolve(WEBHOOK_STORE_DIR, '.webhook-key');
 
@@ -418,6 +424,12 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    confirmationSetup: {
+      signed:!!process.env.META_APP_SECRET?.trim(),
+      https:!!voiceOrigin(),
+      voice:!!process.env.GEMINI_API_KEY?.trim(),
+      gateway:gatewayReady('twilio') || gatewayReady('bd_obd'),
+    },
     azureTtsConfigured,
     gcloudTtsConfigured,
     groqSttConfigured,
@@ -3414,7 +3426,7 @@ app.post('/api/integrations/channels/ack-sync', (req, res) => {
     if (!ackSet.has(item.id) || !item.signedMeta || !item.extractedOrder || (item.orderDecision !== 'hold_admin_review' && item.orderDecision !== 'hold_fraud_alert')) continue;
     reviewCalls.set(item.id, { uid: (req as AuthedRequest).authUser!.uid, shopKey, phone: item.extractedOrder.phone,
       sender:item.channel === 'messenger' ? item.externalSenderId : undefined,page:item.pageId,
-      received:Date.parse(item.createdAt), bn:/[\u0980-\u09ff]/.test(item.replyText), fraud:item.orderDecision==='hold_fraud_alert',
+      received:Date.parse(item.createdAt), bn:item.replyLanguage ? item.replyLanguage === 'bn' : /[অ-হ]/.test(item.replyText), fraud:item.orderDecision==='hold_fraud_alert',
       expires: Date.parse(item.createdAt) + 48 * 3600_000 });
   }
   for (const [id, call] of reviewCalls) if (call.expires <= Date.now()) reviewCalls.delete(id);
@@ -3448,9 +3460,13 @@ async function processIncomingMetaEventsForShop(
 
     const handle = async (eventId: string): Promise<StoredChannelEvent> => {
       const decision = evt.channel === 'messenger' && evt.text.match(/^RU:(confirm|cancel):([a-f0-9-]{36})$/);
-      if (decision && !options?.skipOutboundMetaCall) {
-        const invite = process.env.META_APP_SECRET && confirmations.messenger(decision[2], shopKey, evt.recipientId, evt.externalSenderId);
-        const choice = decision[1] === 'confirm' ? 'confirmed' : 'cancelled';
+      const typed = evt.channel === 'messenger' && evt.text.trim().match(/^(confirm|cancel|কনফার্ম|বাতিল)\s+((?:WH|AP)-[a-z0-9-]+)$/i);
+      const action = decision || typed;
+      if (action && !options?.skipOutboundMetaCall) {
+        const invite = process.env.META_APP_SECRET && (decision
+          ? confirmations.messenger(action[2], shopKey, evt.recipientId, evt.externalSenderId)
+          : confirmations.byOrderNumber(action[2], shopKey, evt.recipientId, evt.externalSenderId));
+        const choice = /^(confirm|কনফার্ম)$/i.test(action[1]) ? 'confirmed' : 'cancelled';
         const accepted = invite && confirmations.decide(invite,choice,'messenger');
         const replyText = accepted && invite
           ? invite.orderNumber + (invite.bn ? (choice === 'confirmed' ? ' — কনফার্ম করার অনুরোধ পেয়েছি।' : ' — বাতিলের অনুরোধ পেয়েছি।')
@@ -3460,7 +3476,7 @@ async function processIncomingMetaEventsForShop(
         const outbound = await dispatchMetaOutboundReply({shopKey, channel:'messenger',recipientId:evt.recipientId,
           senderId:evt.externalSenderId, replyText});
         const entry: StoredChannelEvent = {
-          id:eventId,channel:'messenger',senderName:evt.senderName,incomingText:decision[1],replyText,
+          id:eventId,channel:'messenger',senderName:evt.senderName,incomingText:action[1],replyText,
           intent:'order_decision',matchedProductName:'',needsHumanTransfer:false,isComment:false,source:'webhook',
           outboundDispatched:outbound.ok,createdAt:new Date().toISOString(),
         };
@@ -3654,6 +3670,7 @@ async function processIncomingMetaEventsForShop(
         fraudCheck,
         orderDecision,
         orderNumber,
+        replyLanguage:english ? 'en' : 'bn',
         signedMeta: Boolean(process.env.META_APP_SECRET) && !options?.skipOutboundMetaCall,
         outboundDispatched: dispatched,
         createdAt: nowIso,
@@ -5788,10 +5805,17 @@ async function loadConfirmationContext(req: AuthedRequest, orderId: string) {
   return {policy, merchant, order, live};
 }
 
+function gatewayReady(provider: string) {
+  const names = provider === 'twilio'
+    ? ['TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_PHONE_NUMBER']
+    : ['BD_VOICE_API_URL','BD_VOICE_API_KEY','BD_VOICE_WEBHOOK_SECRET'];
+  return names.every(name=>!!process.env[name]?.trim());
+}
+
 function voiceOrigin() {
   try {
     const url = new URL(process.env.APP_URL || '');
-    if (url.protocol === 'https:' && !url.username && !url.password) return url.origin;
+    if (url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) return url.origin;
   } catch { /* not configured */ }
   return '';
 }
@@ -5833,15 +5857,19 @@ app.post('/api/integrations/confirmations/start', async (req:AuthedRequest,res) 
     const row = confirmations.create({uid,shopKey,page,sender,phone,orderId,orderNumber,
       business:merchant?.businessName?.stringValue || 'RUcommerce', items:order.itemsSummary?.stringValue || '',
       total:Number(order.totalAmount?.integerValue ?? order.totalAmount?.doubleValue ?? 0),
-      bn:direct ? !!queued.replyText.match(/[\u0980-\u09ff]/) : review?.bn !== false,
+      bn:direct ? (queued.replyLanguage ? queued.replyLanguage === 'bn' : /[অ-হ]/.test(queued.replyText)) : review?.bn !== false,
       policy:{...policy,mobile:policy.mobile && live && !review?.fraud}});
     if (!row) { res.json({ok:true,duplicate:true}); return; }
     saveWebhookStore();
-    const prompt = confirmationPrompt(row,origin);
+    const prompt = confirmationPrompt(row,origin,!!process.env.GEMINI_API_KEY);
     let delivered = false;
     if (prompt.buttons.length) {
-      const fallback = row.policy.browser && origin ? prompt.text+'\n'+origin+'/confirm#'+row.token :
-        prompt.text + (row.bn ? '\nসহায়তার জন্য দোকানে মেসেজ করুন।' : '\nPlease message the shop for assistance.');
+      const fallback = [prompt.text,
+        row.policy.messenger && (row.bn
+          ? 'লিখুন “কনফার্ম '+row.orderNumber+'” অথবা “বাতিল '+row.orderNumber+'”।'
+          : 'Reply “Confirm '+row.orderNumber+'” or “Cancel '+row.orderNumber+'”.'),
+        row.policy.browser && origin && origin+'/confirm#'+row.token,
+      ].filter(Boolean).join('\n');
       const sent = await dispatchMetaOutboundReply({shopKey,channel:'messenger',recipientId:page,
         senderId:sender,replyText:fallback,catalog:prompt.template});
       delivered = sent.ok;
@@ -5852,6 +5880,16 @@ app.post('/api/integrations/confirmations/start', async (req:AuthedRequest,res) 
   } catch {
     res.status(503).json({error:'Unable to verify the pending order or confirmation policy.'});
   }
+});
+
+// A deleted, dispatched or manually settled order must stop accepting link clicks.
+app.post('/api/integrations/confirmations/close', (req:AuthedRequest,res) => {
+  const row = confirmations.get(req.body?.orderId);
+  if (!row || req.authUser?.sandbox || row.uid !== req.authUser?.uid) { res.sendStatus(404); return; }
+  row.expires = Date.now() - 1;
+  row.synced = true;
+  saveWebhookStore();
+  res.sendStatus(204);
 });
 
 app.post('/api/customer/confirmation/:action', async (req,res) => {
@@ -5996,6 +6034,10 @@ app.post('/api/calls/initiate', async (req, res) => {
       const incoming = pendingSyncRegistry.get(shopKey)?.find(row => row.id === eventId);
       const review = reviewCalls.get(eventId);
       const invite = orderId && confirmations.get(orderId);
+      if (invite && invite.uid === authUid && invite.shopKey === shopKey && invite.dialing) {
+        res.status(409).json({error:'This order already has a call attempt.'});
+        return;
+      }
       let allowed = false;
       if (invite && invite.uid === authUid && invite.shopKey === shopKey && invite.phone === normalized &&
           invite.orderNumber === cleanOrderNo && confirmations.canDial(invite)) {
@@ -6014,8 +6056,7 @@ app.post('/api/calls/initiate', async (req, res) => {
         res.status(403).json({ error: 'Missing verified pending order.' });
         return;
       }
-      if (!appUrl.startsWith('https://') || activeVoiceProvider === 'whatsapp_ai_voice' ||
-          (activeVoiceProvider !== 'twilio' && (!bdVoiceUrl || !bdVoiceKey || !process.env.BD_VOICE_WEBHOOK_SECRET?.trim()))) {
+      if (!voiceOrigin() || activeVoiceProvider === 'whatsapp_ai_voice' || !gatewayReady(activeVoiceProvider)) {
         res.status(503).json({ error: 'Configure HTTPS APP_URL and a live voice provider with authenticated callbacks.' });
         return;
       }

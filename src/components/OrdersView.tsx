@@ -52,7 +52,7 @@ interface OrdersViewProps {
   reviewCount: number;
   onReview: () => void;
   onDeleteOrder: (orderId: string) => Promise<void>;
-  onUpdateOrder: (orderId: string, patch: Partial<Order>) => Promise<void>;
+  onUpdateOrder: (orderId: string, patch: Partial<Order>, source?: 'manual') => Promise<void>;
   onUpdateWorkspace?: (patch: Partial<WorkspaceProfile>) => Promise<void>;
   onCreateNotification?: (
     notif: Omit<AdminNotification, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
@@ -162,6 +162,35 @@ export function OrdersView({
 
   const [deletingId, setDeletingId] = useState('');
   const [savingReview, setSavingReview] = useState(false);
+  const [settling, setSettling] = useState('');
+  function confirmationDetails(order: Order) {
+    const summary = order.callSummary || '';
+    const label = summary.startsWith('Messenger · waiting') ? t(lang,'ক্রেতার উত্তরের অপেক্ষায়','Awaiting customer')
+      : summary.startsWith('Messenger · delivery failed') ? t(lang,'বার্তা যায়নি, যাচাই করুন','Message failed, review needed')
+      : summary === 'browser · review' ? t(lang,'ক্রেতা সাহায্য চেয়েছেন','Customer requested help')
+      : summary === 'Manual review' ? t(lang,'ম্যানুয়াল যাচাই বাকি','Manual review required')
+      : summary === 'Manual review completed' ? t(lang,'দোকান যাচাই করেছে','Reviewed by shop')
+      : summary.startsWith('browser ·') ? t(lang,'ব্রাউজারে সিদ্ধান্ত','Browser response')
+      : summary.startsWith('messenger ·') ? 'Messenger' : '';
+    const canReview = order.status === 'pending' && order.callStatus !== 'calling' && order.sourceChannel === 'messenger';
+    if (!label && !canReview) return null;
+    return <div className="space-y-1 text-xs">
+      {label && <p className="text-[#444746] whitespace-normal" title={summary}>{label}</p>}
+      {canReview && <div className="flex gap-3">
+        {(['confirmed','cancelled'] as const).map(status=>{
+          const text = status==='confirmed' ? t(lang,'কনফার্ম','Confirm') : t(lang,'বাতিল','Cancel');
+          return <button key={status} type="button" disabled={!!settling} className={status==='confirmed'?'font-medium text-green-800':'font-medium text-red-800'}
+            onClick={async ()=>{
+              if (!window.confirm(order.orderNumber+' · '+text+'?')) return;
+              setSettling(order.id);
+              try { await onUpdateOrder(order.id,{status,callStatus:'not_required',callSummary:'Manual review completed'},'manual'); }
+              catch { setToast(t(lang,'অর্ডারটি আবার যাচাই করুন।','Refresh and check the order.')); }
+              finally { setSettling(''); }
+            }}>{text}</button>;
+        })}
+      </div>}
+    </div>;
+  }
   const deleteButton = (order: Order) => {
     const label = t(lang, 'অর্ডার মুছুন', 'Delete order') + ' ' + order.orderNumber;
     const warning = order.status === 'pending' || order.status === 'confirmed'
@@ -1008,8 +1037,8 @@ export function OrdersView({
               }`}
               title={t(
                 lang,
-                'চালু করলে প্রতিটি নতুন অর্ডার পেন্ডিং অবস্থায় থাকবে এবং AI কাস্টমারকে কল করে কনফার্ম করবে',
-                'When checked, newly created orders start Pending and AI calls customers to confirm'
+                'Messenger অর্ডারে সুপার অ্যাডমিনের নিয়ম অনুযায়ী লাইভ মোডে কল যাবে।',
+                'Live calls for Messenger orders follow Super Admin confirmation settings.'
               )}
             >
               <input
@@ -1132,6 +1161,7 @@ export function OrdersView({
               <div className="text-xs text-[#444746] space-y-1">
                 <p className="font-medium text-[#1f1f1f]">{ord.itemsSummary}</p>
                 <p>{ord.address}</p>
+                {confirmationDetails(ord)}
                 {ord.callStatus && ord.callStatus !== 'not_required' && (
                   <span
                     title={ord.callSummary || ''}
@@ -1274,6 +1304,7 @@ export function OrdersView({
                         <span className={`text-xs font-semibold ${STATUS_LABELS[ord.status].cls}`}>
                           {STATUS_LABELS[ord.status][lang]}
                         </span>
+                        {confirmationDetails(ord)}
                         {ord.callStatus && ord.callStatus !== 'not_required' && (
                           <div>
                             <span

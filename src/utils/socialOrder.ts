@@ -24,6 +24,7 @@ export interface PendingWebhookSyncItem {
   orderDecision?: 'auto_create' | 'hold_admin_review' | 'hold_fraud_alert' | 'none';
   orderNumber?: string;
   signedMeta?: boolean;
+  replyLanguage?: 'bn' | 'en';
   outboundDispatched?: boolean;
   createdAt: string;
 }
@@ -69,11 +70,15 @@ export function automaticCallRequest(order: Order, workspace: WorkspaceProfile, 
   };
 }
 
-export type CallResult = { source?: 'messenger' | 'browser'; orderId: string; orderNumber: string; decision: 'confirmed' | 'cancelled' | 'no_answer'; summary: string };
+export type CallResult = { source?: 'messenger' | 'browser' | 'manual'; orderId: string; orderNumber: string; decision: 'confirmed' | 'cancelled' | 'no_answer' | 'review'; summary: string };
 
 export function callResultPatch(order: Order, result: CallResult): Partial<Order> | undefined {
   if (order.status !== 'pending' || (!result.source && order.callStatus !== 'calling') ||
       result.orderId !== order.id || result.orderNumber !== order.orderNumber) return;
+  if (result.decision === 'review') {
+    if (order.callSummary === result.summary) return;
+    return {status:'pending',callStatus:'not_required',callSummary:result.summary};
+  }
   return { status: result.decision === 'no_answer' ? 'pending' : result.decision,
-    callStatus: result.source && result.decision !== 'no_answer' ? 'not_required' : result.decision, callSummary: result.summary.slice(0, 400) };
+    callStatus: result.source ? 'not_required' : result.decision, callSummary: result.summary.slice(0, 400) };
 }
