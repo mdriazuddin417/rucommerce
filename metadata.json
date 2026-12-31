@@ -1,0 +1,10 @@
+{
+  "name": "Remix AiPraktor",
+  "description": "AI Commerce \u0026 Customer Automation Workspace with 24/7 Gemini Auto Reply, Image \u0026 Voice Recognition, Real-time Inventory, Auto Order Collection, Courier Booking, CRM, Follow-ups, and Appointment Booking.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

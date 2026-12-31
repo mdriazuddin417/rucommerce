@@ -1,0 +1,595 @@
+{
+  "entities": {
+    "WorkspaceProfile": {
+      "title": "Workspace Profile",
+      "description": "Business workspace configuration, AI agent settings, and credit balance.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "businessType": { "type": "string", "enum": ["ecommerce", "service", "hybrid"] },
+        "agentTone": { "type": "string", "enum": ["friendly", "professional", "sales"] },
+        "defaultLang": { "type": "string", "enum": ["bn", "en", "banglish"] },
+        "autoReplyEnabled": { "type": "boolean" },
+        "creditsRemaining": { "type": "number" },
+        "totalRepliesUsed": { "type": "number" },
+        "costPerReply": { "type": "number" },
+        "deliveryInsideDhaka": { "type": "number" },
+        "deliveryOutsideDhaka": { "type": "number" },
+        "subscriptionPlan": { "type": "string", "enum": ["payg", "starter", "growth", "pro"] },
+        "widgetKey": { "type": "string", "maxLength": 64 },
+        "allowedDomain": { "type": "string", "maxLength": 200 },
+        "productApiUrl": { "type": "string", "maxLength": 500 },
+        "productApiLastSyncAt": { "type": "string", "maxLength": 60 },
+        "autoCallEnabled": { "type": "boolean" },
+        "autoCallTestMode": { "type": "boolean" },
+        "smsProvider": { "type": "string", "enum": ["bdbulksms", "bulksmsbd", "alphasms", "custom"] },
+        "voiceCallProvider": { "type": "string", "enum": ["bd_obd", "bdbulksms_voice_sms", "twilio"] },
+        "fraudThreshold": { "type": "number" },
+        "advanceChargeAmount": { "type": "number" },
+        "soundAlertsEnabled": { "type": "boolean" },
+        "pushAlertsEnabled": { "type": "boolean" },
+        "bkashTestMode": { "type": "boolean" },
+        "nagadTestMode": { "type": "boolean" },
+        "smsTestMode": { "type": "boolean" },
+        "whatsappCatalogEnabled": { "type": "boolean" },
+        "shopifyDomain": { "type": "string", "maxLength": 200 },
+        "wooCommerceUrl": { "type": "string", "maxLength": 300 },
+        "productApiSyncInterval": { "type": "string", "enum": ["manual", "1h", "6h", "24h"] },
+        "widgetPrimaryColor": { "type": "string", "maxLength": 20 },
+        "widgetPosition": { "type": "string", "enum": ["bottom-right", "bottom-left"] },
+        "widgetOffset": { "type": "number" },
+        "widgetGreeting": { "type": "string", "maxLength": 300 },
+        "widgetLogoUrl": { "type": "string", "maxLength": 500 },
+        "widgetPrompts": { "type": "string", "maxLength": 300 },
+        "widgetAutoContext": { "type": "boolean" },
+        "metaPixelId": { "type": "string", "maxLength": 64 },
+        "metaCapiEnabled": { "type": "boolean" },
+        "metaCapiEvents": { "type": "string", "maxLength": 120 },
+        "outboundWebhookUrl": { "type": "string", "maxLength": 500 },
+        "outboundWebhookEnabled": { "type": "boolean" },
+        "outboundWebhookEvents": { "type": "string", "maxLength": 160 },
+        "voiceGreetingBn": { "type": "string", "maxLength": 600 },
+        "voiceDetailsBn": { "type": "string", "maxLength": 600 },
+        "voicePromptBn": { "type": "string", "maxLength": 600 },
+        "voiceGender": { "type": "string", "enum": ["female", "male"] },
+        "voiceName": { "type": "string", "enum": ["Kore", "Zephyr", "Puck", "Charon", "Fenrir"] },
+        "voiceEngine": { "type": "string", "enum": ["gemini_flash_tts", "gemini_lite_tts"] },
+        "voiceStylePreset": { "type": "string", "maxLength": 60 },
+        "voiceStylePrompt": { "type": "string", "maxLength": 900 },
+        "customVoiceId": { "type": "string", "maxLength": 80 },
+        "customVoiceLabel": { "type": "string", "maxLength": 100 },
+        "useCustomRecordingGreeting": { "type": "boolean" },
+        "smsConfirmedTemplate": { "type": "string", "maxLength": 600 },
+        "smsCourierTemplate": { "type": "string", "maxLength": 600 },
+        "fraudNetworkOptIn": { "type": "boolean" },
+        "brandAppName": { "type": "string", "maxLength": 120 },
+        "customModelApiKey": { "type": "string", "maxLength": 300 },
+        "customModelProvider": { "type": "string", "enum": ["gemini", "openai", "anthropic", "custom_endpoint"] },
+        "customModelEndpoint": { "type": "string", "maxLength": 300 },
+        "prepaidBalanceBdt": { "type": "number" },
+        "monthToDateSpendBdt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessName", "businessType", "agentTone", "defaultLang", "autoReplyEnabled", "creditsRemaining", "totalRepliesUsed", "updatedAt", "createdAt"]
+    },
+    "Product": {
+      "title": "Inventory Product",
+      "description": "Real-time catalog SKU with stock level and sizing variants.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "price": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "stock": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "sizes": { "type": "string", "maxLength": 120 },
+        "color": { "type": "string", "maxLength": 60 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sku", "name", "category", "price", "stock", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer CRM Record",
+      "description": "Customer profile, contact details, lifetime value, and interaction notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 300 },
+        "channel": { "type": "string", "enum": ["messenger", "instagram", "whatsapp", "comment"] },
+        "totalOrders": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "tags": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "aiSummary": { "type": "string", "maxLength": 600 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "channel", "totalOrders", "totalSpent", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Omnichannel Conversation",
+      "description": "Threaded customer conversation from Messenger, Instagram, WhatsApp, or Comments.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["messenger", "instagram", "whatsapp", "comment"] },
+        "status": { "type": "string", "enum": ["ai_active", "human_needed", "resolved"] },
+        "intent": { "type": "string", "maxLength": 40 },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "unreadCount": { "type": "number" },
+        "handoffReason": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerId", "customerName", "channel", "status", "lastMessage", "unreadCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "Conversation Message",
+      "description": "Individual text, image, or voice message in a conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender": { "type": "string", "enum": ["customer", "ai", "human"] },
+        "type": { "type": "string", "enum": ["text", "image", "voice"] },
+        "text": { "type": "string", "maxLength": 3000 },
+        "transcript": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "detectedIntent": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sender", "type", "text", "createdAt"]
+    },
+    "Order": {
+      "title": "Customer Order",
+      "description": "Collected e-commerce order with courier consignment status.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "itemsSummary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "quantity": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "deliveryCharge": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "booked", "delivered", "cancelled"] },
+        "courierProvider": { "type": "string", "enum": ["none", "steadfast", "pathao", "redx"] },
+        "trackingId": { "type": "string", "maxLength": 80 },
+        "paymentMethod": { "type": "string", "enum": ["cod", "bkash", "nagad"] },
+        "callStatus": { "type": "string", "enum": ["not_required", "pending_call", "calling", "confirmed", "cancelled", "no_answer", "failed"] },
+        "callSummary": { "type": "string", "maxLength": 400 },
+        "callTranscript": { "type": "string", "maxLength": 2000 },
+        "callAttempts": { "type": "number" },
+        "lastCallAt": { "type": "string", "maxLength": 60 },
+        "codSettlementStatus": { "type": "string", "enum": ["pending", "settled", "rto_deducted"] },
+        "gatewayFee": { "type": "number" },
+        "courierFee": { "type": "number" },
+        "settledAt": { "type": "string", "maxLength": 60 },
+        "sourceChannel": { "type": "string", "enum": ["messenger", "instagram", "whatsapp", "comment", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orderNumber", "customerName", "phone", "address", "itemsSummary", "quantity", "totalAmount", "status", "courierProvider", "paymentMethod", "sourceChannel", "createdAt", "updatedAt"]
+    },
+    "KnowledgeEntry": {
+      "title": "AI Knowledge Base Entry",
+      "description": "FAQ, pricing, shipping, or policy document grounded into Gemini replies.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["faq", "shipping", "policy", "payment", "sizing"] },
+        "question": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "category", "question", "answer", "active", "createdAt", "updatedAt"]
+    },
+    "FollowUp": {
+      "title": "Automated Follow-up Task",
+      "description": "Follow-up task for price inquiries, pending COD confirmations, or post-delivery reviews.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["messenger", "instagram", "whatsapp", "comment"] },
+        "reason": { "type": "string", "enum": ["price_inquiry", "pending_order", "post_delivery_review"] },
+        "productRef": { "type": "string", "maxLength": 140 },
+        "draftMessage": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["pending", "sent", "converted", "skipped"] },
+        "scheduledFor": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerName", "channel", "reason", "status", "scheduledFor", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Service Appointment",
+      "description": "Service booking for clinics, salons, tutors, or consultation agencies.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "staffName": { "type": "string", "maxLength": 100 },
+        "dateStr": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "timeStr": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "fee": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerName", "phone", "serviceName", "dateStr", "timeStr", "fee", "status", "createdAt", "updatedAt"]
+    },
+    "SuperAdmin": {
+      "title": "Platform Super Admin",
+      "description": "Authorized Super Admin account record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "MerchantAdmin": {
+      "title": "E-Commerce Merchant Admin",
+      "description": "Super Admin-provisioned e-commerce tenant allowed to sign in with Google and access only their isolated workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "businessType": { "type": "string", "enum": ["ecommerce", "service", "hybrid"] },
+        "subscriptionPlan": { "type": "string", "enum": ["payg", "starter", "growth", "pro"] },
+        "creditsAllocated": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "allowedDomain": { "type": "string", "maxLength": 200 },
+        "productApiUrl": { "type": "string", "maxLength": 500 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "lastLoginAt": { "type": "string", "maxLength": 60 },
+        "nextBillingDate": { "type": "string", "maxLength": 60 },
+        "billingStatus": { "type": "string", "enum": ["current", "due", "overdue"] },
+        "monthlyFeeBdt": { "type": "number" },
+        "autoSuspendOverdue": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUser": { "type": "string", "maxLength": 128 },
+        "customModelKeyAllowed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "businessName", "businessType", "subscriptionPlan", "creditsAllocated", "status", "createdAt", "updatedAt"]
+    },
+    "AdminNotification": {
+      "title": "Admin Notification",
+      "description": "Fraud check holds (<75% delivery rate), handoff alerts, and system notices.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["fraud_alert", "order_hold", "handoff", "system"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 400 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "quantity": { "type": "number" },
+        "size": { "type": "string", "maxLength": 60 },
+        "itemsSummary": { "type": "string", "maxLength": 400 },
+        "sourceChannel": { "type": "string", "enum": ["messenger", "instagram", "whatsapp", "comment", "manual"] },
+        "successRate": { "type": "number" },
+        "courierSummary": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["unread", "read", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "type", "title", "message", "status", "successRate", "createdAt", "updatedAt"]
+    },
+    "QuickReplyItem": {
+      "title": "Cloud Quick Reply Template",
+      "description": "Custom quick reply synced across devices for all shop moderators.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "text", "createdAt", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "Immutable Audit Log Entry",
+      "description": "Append-only operational history for orders, approvals, products, and billing.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["order", "product", "notification", "billing", "settings", "followup", "comment_trigger", "ticket", "blacklist", "broadcast"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "actorEmail", "action", "targetType", "summary", "createdAt"]
+    },
+    "ChannelWebhookEvent": {
+      "title": "Social Channel Event Log",
+      "description": "Persisted inbound/outbound event synced from Meta/WhatsApp webhooks.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["facebook_page", "messenger", "whatsapp", "instagram"] },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "incomingText": { "type": "string", "maxLength": 600 },
+        "replyText": { "type": "string", "maxLength": 2000 },
+        "intent": { "type": "string", "maxLength": 60 },
+        "matchedProductName": { "type": "string", "maxLength": 160 },
+        "needsHumanTransfer": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["webhook", "simulator"] },
+        "outboundDispatched": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "channel", "senderName", "incomingText", "replyText", "needsHumanTransfer", "source", "outboundDispatched", "createdAt"]
+    },
+    "BillingTopUpRequest": {
+      "title": "AI Credit Top-Up Request",
+      "description": "Monthly plan recharge or AI credit top-up payment log.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageId": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "credits": { "type": "number" },
+        "amountBdt": { "type": "number" },
+        "paymentProvider": { "type": "string", "enum": ["bkash", "nagad", "cash", "sandbox"] },
+        "trxId": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["completed", "pending", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "packageId", "credits", "amountBdt", "paymentProvider", "trxId", "status", "createdAt", "updatedAt"]
+    },
+    "CommentTrigger": {
+      "title": "Comment-to-DM Keyword Trigger",
+      "description": "Maps Facebook/Instagram post IDs and comment keywords to a catalog product and automated DM checkout link.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "keywords": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dmTemplate": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "checkoutUrl": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "hitCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "postId", "keywords", "productId", "productName", "dmTemplate", "active", "hitCount", "createdAt", "updatedAt"]
+    },
+    "PlatformInvoice": {
+      "title": "Platform SaaS Invoice",
+      "description": "Monthly SaaS subscription invoice with VAT breakdown and payment verification status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "adminId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "plan": { "type": "string", "enum": ["payg", "starter", "growth", "pro"] },
+        "baseAmountBdt": { "type": "number" },
+        "vatAmountBdt": { "type": "number" },
+        "totalBdt": { "type": "number" },
+        "status": { "type": "string", "enum": ["paid", "due", "overdue"] },
+        "dueDate": { "type": "string", "maxLength": 60 },
+        "paidAt": { "type": "string", "maxLength": 60 },
+        "paymentProvider": { "type": "string", "enum": ["bkash", "nagad", "cash", "sandbox"] },
+        "trxId": { "type": "string", "maxLength": 60 },
+        "billingPeriod": { "type": "string", "maxLength": 60 },
+        "meteredSpendBdt": { "type": "number" },
+        "prepaidAppliedBdt": { "type": "number" },
+        "modelSource": { "type": "string", "enum": ["platform", "custom_byok"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "merchantEmail", "businessName", "plan", "baseAmountBdt", "vatAmountBdt", "totalBdt", "status", "dueDate", "createdAt", "updatedAt"]
+    },
+    "PlatformBroadcast": {
+      "title": "Platform System Broadcast",
+      "description": "In-app banner or maintenance alert pushed by Super Admin to matching merchant tiers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "severity": { "type": "string", "enum": ["info", "warning", "maintenance", "feature"] },
+        "targetPlan": { "type": "string", "enum": ["all", "payg", "starter", "growth", "pro"] },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "severity", "targetPlan", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FraudBlacklistEntry": {
+      "title": "Cross-Shop Fraud Blacklist Entry",
+      "description": "Privacy-safe SHA-256 hashed phone registry shared across opted-in merchants.",
+      "type": "object",
+      "properties": {
+        "phoneHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "maskedPhone": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "riskScore": { "type": "number" },
+        "reportCount": { "type": "number" },
+        "reportedByShopCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "disputed", "cleared"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneHash", "maskedPhone", "reason", "riskScore", "reportCount", "reportedByShopCount", "status", "createdAt", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "Merchant Support Ticket",
+      "description": "Threaded support ticket opened by a Shop Admin and handled by Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "enum": ["billing", "courier", "ai_agent", "gateway", "other"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "replies": { "type": "array", "maxItems": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "merchantEmail", "businessName", "subject", "category", "priority", "status", "replies", "createdAt", "updatedAt"]
+    },
+    "TenantAppState": {
+      "title": "Tenant Persisted App State",
+      "description": "Per-tenant saved Google Insights reports, SEO tool results, growth reports, and cost calculator configuration (never stores OAuth tokens).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["google_insights", "seo_tools", "growth_intelligence", "cloud_cost_calc"] },
+        "payloadJson": { "type": "string", "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "PlatformSetting": {
+      "title": "Platform Super Admin Setting",
+      "description": "Super Admin-only persisted platform configuration such as multi-admin cloud cost calculator defaults and overrides.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["cloud_cost_calculator"] },
+        "payloadJson": { "type": "string", "maxLength": 250000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "payloadJson", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/super_admins/{userId}": {
+      "schema": { "$ref": "#/entities/SuperAdmin" },
+      "description": "Platform Super Admin role grants keyed by UID."
+    },
+    "/merchant_admins/{adminId}": {
+      "schema": { "$ref": "#/entities/MerchantAdmin" },
+      "description": "Super Admin-managed directory of authorized e-commerce shop admins keyed by sanitized lowercase email."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/WorkspaceProfile" },
+      "description": "Owner-scoped business workspace settings and AI credit balance."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Owner-scoped real-time inventory catalog."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Owner-scoped customer CRM profiles."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Owner-scoped omnichannel chat threads."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside an owner-scoped conversation."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Owner-scoped orders and courier booking records."
+    },
+    "/users/{userId}/kb/{kbId}": {
+      "schema": { "$ref": "#/entities/KnowledgeEntry" },
+      "description": "Owner-scoped AI knowledge base documents."
+    },
+    "/users/{userId}/followups/{followupId}": {
+      "schema": { "$ref": "#/entities/FollowUp" },
+      "description": "Owner-scoped automated follow-up queue."
+    },
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Owner-scoped service appointments."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AdminNotification" },
+      "description": "Owner-scoped fraud hold notifications and alerts."
+    },
+    "/users/{userId}/quick_replies/{replyId}": {
+      "schema": { "$ref": "#/entities/QuickReplyItem" },
+      "description": "Cloud-synced custom quick reply templates."
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable operational audit logs."
+    },
+    "/users/{userId}/channel_events/{eventId}": {
+      "schema": { "$ref": "#/entities/ChannelWebhookEvent" },
+      "description": "Persisted social webhook event history."
+    },
+    "/users/{userId}/billing_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/BillingTopUpRequest" },
+      "description": "AI credit recharge and billing logs."
+    },
+    "/users/{userId}/comment_triggers/{triggerId}": {
+      "schema": { "$ref": "#/entities/CommentTrigger" },
+      "description": "Owner-scoped comment-to-DM keyword automation rules."
+    },
+    "/platform_invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/PlatformInvoice" },
+      "description": "Platform SaaS subscription invoices managed by Super Admin and payable by tenant owners."
+    },
+    "/platform_broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/PlatformBroadcast" },
+      "description": "Platform-wide announcements targeted to active merchants."
+    },
+    "/fraud_blacklist/{phoneHash}": {
+      "schema": { "$ref": "#/entities/FraudBlacklistEntry" },
+      "description": "Zero-PII hashed high-risk phone registry shared across opted-in shops."
+    },
+    "/users/{userId}/app_state/{docId}": {
+      "schema": { "$ref": "#/entities/TenantAppState" },
+      "description": "Owner-scoped saved Google Insights snapshots, SEO tool audits, growth reports, and cost calculator preferences."
+    },
+    "/platform_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSetting" },
+      "description": "Super Admin-only persisted platform settings and multi-admin cost calculator overrides."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Merchant support ticket queue handled by Super Admin."
+    }
+  }
+}

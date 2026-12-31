@@ -1,0 +1,125 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Google Material 3 Expressive Light Tokens */
+  --color-md-primary: #0b57d0;
+  --color-md-on-primary: #ffffff;
+  --color-md-primary-container: #d3e3fd;
+  --color-md-on-primary-container: #041e49;
+
+  --color-md-secondary: #00639b;
+  --color-md-secondary-container: #c2e7ff;
+  --color-md-on-secondary-container: #001d35;
+
+  --color-md-surface: #f8f9fa;
+  --color-md-surface-container-low: #f3f6fc;
+  --color-md-surface-container: #eef2f8;
+  --color-md-surface-container-high: #e8edf5;
+  --color-md-surface-lowest: #ffffff;
+
+  --color-md-on-surface: #1f1f1f;
+  --color-md-on-surface-variant: #444746;
+  --color-md-outline: #747775;
+  --color-md-outline-variant: #e0e3e7;
+
+  --color-md-success: #146c2e;
+  --color-md-success-container: #c4eed0;
+  --color-md-warning: #8f4e00;
+  --color-md-warning-container: #ffdfba;
+  --color-md-error: #b3261e;
+  --color-md-error-container: #f9dedc;
+}
+
+:root {
+  color-scheme: light;
+  font-family: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+  background-color: #f8f9fa;
+  color: #1f1f1f;
+}
+
+body {
+  margin: 0;
+  background-color: #f8f9fa;
+  color: #1f1f1f;
+}
+
+/* Smooth Material 3 scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c4c7c5;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9aa0a6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 0.25in;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .no-print,
+  .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  #printable-shipping-label,
+  #printable-shipping-label *,
+  #printable-batch-docs,
+  #printable-batch-docs *,
+  #printable-vat-receipt,
+  #printable-vat-receipt * {
+    visibility: visible !important;
+  }
+
+  #printable-shipping-label,
+  #printable-batch-docs,
+  #printable-vat-receipt {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  .print-page-break {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  .print-page-break:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}
+

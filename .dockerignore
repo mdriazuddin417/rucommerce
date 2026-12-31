@@ -1,0 +1,8 @@
+.git
+.aistudio
+.playwright-cli
+.data
+node_modules/.vite
+*.log
+.env
+.env.local

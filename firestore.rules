@@ -1,0 +1,768 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedEmail() {
+      return isVerified() && ('email' in request.auth.token) && request.auth.token.email is string && request.auth.token.email.size() >= 5;
+    }
+
+    function emailToId(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && ('email' in request.auth.token) && request.auth.token.email is string && (
+        request.auth.token.email.lower() == 'bongosoftwarebd@gmail.com' ||
+        request.auth.token.email.lower() == 'mdriazuddin417@gmail.com' ||
+        exists(/databases/$(database)/documents/super_admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveMerchant() {
+      return isSignedIn()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/merchant_admins/$(emailToId(request.auth.token.email)))
+        && get(/databases/$(database)/documents/merchant_admins/$(emailToId(request.auth.token.email))).data.status == 'active';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAllowedTenantRead(userId) {
+      return isSuperAdmin() || (isOwner(userId) && isActiveMerchant());
+    }
+
+    function isAllowedTenantWrite(userId) {
+      return isOwner(userId) && (isSuperAdmin() || isActiveMerchant());
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key, minVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isValidChannel(val) {
+      return val in ['messenger', 'instagram', 'whatsapp', 'comment'];
+    }
+
+    function isValidSuperAdmin(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidMerchantAdmin(data) {
+      return data.keys().hasAll(['email', 'businessName', 'businessType', 'subscriptionPlan', 'creditsAllocated', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'businessName', 'businessType', 'subscriptionPlan', 'creditsAllocated', 'status', 'allowedDomain', 'productApiUrl', 'linkedUid', 'lastLoginAt', 'nextBillingDate', 'billingStatus', 'monthlyFeeBdt', 'autoSuspendOverdue', 'createdBy', 'createdByUser', 'customModelKeyAllowed', 'createdAt', 'updatedAt'])
+        && isOptString(data, 'id', 128)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.businessType in ['ecommerce', 'service', 'hybrid']
+        && data.subscriptionPlan in ['payg', 'starter', 'growth', 'pro']
+        && data.creditsAllocated is number && data.creditsAllocated >= 0 && data.creditsAllocated <= 1000000
+        && data.status in ['active', 'suspended']
+        && isOptString(data, 'allowedDomain', 200)
+        && isOptString(data, 'productApiUrl', 500)
+        && isOptString(data, 'linkedUid', 128)
+        && isOptString(data, 'lastLoginAt', 60)
+        && isOptString(data, 'nextBillingDate', 60)
+        && (!('billingStatus' in data) || data.billingStatus in ['current', 'due', 'overdue'])
+        && isOptNumber(data, 'monthlyFeeBdt', 0)
+        && isOptBool(data, 'autoSuspendOverdue')
+        && isOptString(data, 'createdBy', 128)
+        && isOptString(data, 'createdByUser', 128)
+        && isOptBool(data, 'customModelKeyAllowed')
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidWorkspace(data, userId) {
+      return data.keys().hasAll(['ownerId', 'businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'costPerReply', 'deliveryInsideDhaka', 'deliveryOutsideDhaka', 'subscriptionPlan', 'widgetKey', 'allowedDomain', 'productApiUrl', 'productApiLastSyncAt', 'productApiSyncInterval', 'channels', 'fraudThreshold', 'advanceChargeAmount', 'soundAlertsEnabled', 'pushAlertsEnabled', 'bkashTestMode', 'nagadTestMode', 'smsTestMode', 'autoCallEnabled', 'autoCallTestMode', 'smsProvider', 'voiceCallProvider', 'whatsappCatalogEnabled', 'shopifyDomain', 'wooCommerceUrl', 'voiceGreetingBn', 'voiceDetailsBn', 'voicePromptBn', 'voiceGender', 'voiceName', 'voiceEngine', 'voiceStylePreset', 'voiceStylePrompt', 'customVoiceId', 'customVoiceLabel', 'useCustomRecordingGreeting', 'smsConfirmedTemplate', 'smsCourierTemplate', 'fraudNetworkOptIn', 'widgetPrimaryColor', 'widgetPosition', 'widgetOffset', 'widgetGreeting', 'widgetLogoUrl', 'widgetPrompts', 'widgetAutoContext', 'metaPixelId', 'metaCapiEnabled', 'metaCapiEvents', 'outboundWebhookUrl', 'outboundWebhookEnabled', 'outboundWebhookEvents', 'customModelKeyEnabled', 'customModelApiKey', 'customModelProvider', 'customModelEndpoint', 'brandAppName', 'prepaidBalanceBdt', 'monthToDateSpendBdt', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.businessType in ['ecommerce', 'service', 'hybrid']
+        && data.agentTone in ['friendly', 'professional', 'sales']
+        && data.defaultLang in ['bn', 'en', 'banglish']
+        && data.autoReplyEnabled is bool
+        && data.creditsRemaining is number && data.creditsRemaining >= 0
+        && data.totalRepliesUsed is number && data.totalRepliesUsed >= 0
+        && (!('subscriptionPlan' in data) || data.subscriptionPlan in ['payg', 'starter', 'growth', 'pro'])
+        && (!('costPerReply' in data) || (data.costPerReply is number && data.costPerReply >= 0))
+        && (!('deliveryInsideDhaka' in data) || (data.deliveryInsideDhaka is number && data.deliveryInsideDhaka >= 0))
+        && (!('deliveryOutsideDhaka' in data) || (data.deliveryOutsideDhaka is number && data.deliveryOutsideDhaka >= 0))
+        && (!('widgetKey' in data) || (data.widgetKey is string && data.widgetKey.size() <= 64))
+        && (!('allowedDomain' in data) || (data.allowedDomain is string && data.allowedDomain.size() <= 500))
+        && (!('productApiUrl' in data) || (data.productApiUrl is string && data.productApiUrl.size() <= 500))
+        && (!('brandAppName' in data) || (data.brandAppName is string && data.brandAppName.size() <= 120))
+        && (!('widgetLogoUrl' in data) || (data.widgetLogoUrl is string && data.widgetLogoUrl.size() <= 500))
+        && (!('channels' in data) || (data.channels is map && data.channels.size() <= 10))
+        && (!('customModelKeyEnabled' in data) || data.customModelKeyEnabled is bool)
+        && (!('customModelApiKey' in data) || (data.customModelApiKey is string && data.customModelApiKey.size() <= 256))
+        && (!('customModelProvider' in data) || data.customModelProvider in ['gemini', 'openai', 'anthropic', 'custom_endpoint'])
+        && (!('customModelEndpoint' in data) || (data.customModelEndpoint is string && data.customModelEndpoint.size() <= 500))
+        && isOptNumber(data, 'prepaidBalanceBdt', 0)
+        && isOptNumber(data, 'monthToDateSpendBdt', 0)
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidProduct(data, userId) {
+      return data.keys().hasAll(['ownerId', 'sku', 'name', 'category', 'price', 'stock', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'sku', 'name', 'category', 'price', 'costPrice', 'stock', 'lowStockThreshold', 'sizes', 'color', 'imageUrl', 'description', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 40
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.price is number && data.price >= 0
+        && isOptNumber(data, 'costPrice', 0)
+        && data.stock is number && data.stock >= 0
+        && isOptNumber(data, 'lowStockThreshold', 0)
+        && isOptString(data, 'sizes', 120)
+        && isOptString(data, 'color', 60)
+        && isOptString(data, 'imageUrl', 500)
+        && isOptString(data, 'description', 600)
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidCustomer(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'channel', 'totalOrders', 'totalSpent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'phone', 'address', 'channel', 'totalOrders', 'totalSpent', 'tags', 'notes', 'aiSummary', 'lastMessageAt', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isOptString(data, 'phone', 30)
+        && isOptString(data, 'address', 300)
+        && isValidChannel(data.channel)
+        && data.totalOrders is number && data.totalOrders >= 0
+        && data.totalSpent is number && data.totalSpent >= 0
+        && isOptString(data, 'tags', 200)
+        && isOptString(data, 'notes', 1000)
+        && isOptString(data, 'aiSummary', 600)
+        && isOptString(data, 'lastMessageAt', 60)
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasAll(['ownerId', 'customerId', 'customerName', 'channel', 'status', 'lastMessage', 'unreadCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'customerId', 'customerName', 'channel', 'status', 'intent', 'lastMessage', 'unreadCount', 'handoffReason', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isValidChannel(data.channel)
+        && data.status in ['ai_active', 'human_needed', 'resolved']
+        && isOptString(data, 'intent', 40)
+        && data.lastMessage is string && data.lastMessage.size() <= 500
+        && data.unreadCount is number && data.unreadCount >= 0
+        && isOptString(data, 'handoffReason', 240)
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'sender', 'type', 'text', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'sender', 'type', 'text', 'transcript', 'imageUrl', 'detectedIntent', 'createdAt'])
+        && data.ownerId == userId
+        && data.sender in ['customer', 'ai', 'human']
+        && data.type in ['text', 'image', 'voice']
+        && data.text is string && data.text.size() <= 3000
+        && isOptString(data, 'transcript', 2000)
+        && isOptString(data, 'imageUrl', 500)
+        && isOptString(data, 'detectedIntent', 60)
+        && data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidOrder(data, userId) {
+      return data.keys().hasAll(['ownerId', 'orderNumber', 'customerName', 'phone', 'address', 'itemsSummary', 'quantity', 'totalAmount', 'status', 'courierProvider', 'paymentMethod', 'sourceChannel', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'orderNumber', 'customerId', 'customerName', 'phone', 'address', 'itemsSummary', 'productId', 'quantity', 'subtotal', 'deliveryCharge', 'totalAmount', 'status', 'courierProvider', 'trackingId', 'paymentMethod', 'advancePaymentStatus', 'advanceTrxId', 'fraudScore', 'callStatus', 'callSummary', 'callTranscript', 'callAttempts', 'lastCallAt', 'codSettlementStatus', 'gatewayFee', 'courierFee', 'settledAt', 'sourceChannel', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 40
+        && isOptString(data, 'customerId', 128)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 30
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 400
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 400
+        && isOptString(data, 'productId', 128)
+        && data.quantity is number && data.quantity >= 1
+        && isOptNumber(data, 'subtotal', 0)
+        && isOptNumber(data, 'deliveryCharge', 0)
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.status in ['pending', 'confirmed', 'booked', 'delivered', 'cancelled']
+        && data.courierProvider in ['none', 'steadfast', 'pathao', 'redx']
+        && isOptString(data, 'trackingId', 80)
+        && data.paymentMethod in ['cod', 'bkash', 'nagad']
+        && (!('advancePaymentStatus' in data) || data.advancePaymentStatus in ['none', 'pending', 'verified'])
+        && isOptString(data, 'advanceTrxId', 60)
+        && isOptNumber(data, 'fraudScore', 0)
+        && (!('callStatus' in data) || data.callStatus in ['not_required', 'pending_call', 'calling', 'confirmed', 'cancelled', 'no_answer', 'failed'])
+        && isOptString(data, 'callSummary', 400)
+        && isOptString(data, 'callTranscript', 2000)
+        && isOptNumber(data, 'callAttempts', 0)
+        && isOptString(data, 'lastCallAt', 60)
+        && (!('codSettlementStatus' in data) || data.codSettlementStatus in ['pending', 'settled', 'rto_deducted'])
+        && isOptNumber(data, 'gatewayFee', 0)
+        && isOptNumber(data, 'courierFee', 0)
+        && isOptString(data, 'settledAt', 60)
+        && data.sourceChannel in ['messenger', 'instagram', 'whatsapp', 'comment', 'manual']
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidKb(data, userId) {
+      return data.keys().hasAll(['ownerId', 'category', 'question', 'answer', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'question', 'answer', 'active', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.category in ['faq', 'shipping', 'policy', 'payment', 'sizing']
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 300
+        && data.answer is string && data.answer.size() >= 1 && data.answer.size() <= 1500
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidFollowUp(data, userId) {
+      return data.keys().hasAll(['ownerId', 'customerName', 'channel', 'reason', 'status', 'scheduledFor', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'customerId', 'customerName', 'channel', 'reason', 'productRef', 'draftMessage', 'status', 'scheduledFor', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isOptString(data, 'customerId', 128)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && isValidChannel(data.channel)
+        && data.reason in ['price_inquiry', 'pending_order', 'post_delivery_review']
+        && isOptString(data, 'productRef', 140)
+        && isOptString(data, 'draftMessage', 1200)
+        && data.status in ['pending', 'sent', 'converted', 'skipped']
+        && data.scheduledFor is string && data.scheduledFor.size() <= 60
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidAppointment(data, userId) {
+      return data.keys().hasAll(['ownerId', 'customerName', 'phone', 'serviceName', 'dateStr', 'timeStr', 'fee', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'customerName', 'phone', 'serviceName', 'staffName', 'dateStr', 'timeStr', 'notes', 'fee', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 30
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 160
+        && isOptString(data, 'staffName', 100)
+        && data.dateStr is string && data.dateStr.size() >= 1 && data.dateStr.size() <= 30
+        && data.timeStr is string && data.timeStr.size() >= 1 && data.timeStr.size() <= 30
+        && isOptString(data, 'notes', 500)
+        && data.fee is number && data.fee >= 0
+        && data.status in ['pending', 'confirmed', 'completed', 'cancelled']
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidNotification(data, userId) {
+      return data.keys().hasAll(['ownerId', 'type', 'title', 'message', 'status', 'successRate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'type', 'title', 'message', 'customerName', 'phone', 'address', 'productId', 'productName', 'quantity', 'size', 'itemsSummary', 'sourceChannel', 'successRate', 'courierSummary', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.type in ['fraud_alert', 'order_hold', 'handoff', 'system']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && isOptString(data, 'customerName', 120)
+        && isOptString(data, 'phone', 30)
+        && isOptString(data, 'address', 400)
+        && isOptString(data, 'productId', 128)
+        && isOptString(data, 'productName', 160)
+        && isOptNumber(data, 'quantity', 0)
+        && isOptString(data, 'size', 60)
+        && isOptString(data, 'itemsSummary', 400)
+        && (!('sourceChannel' in data) || data.sourceChannel in ['messenger', 'instagram', 'whatsapp', 'comment', 'manual'])
+        && data.successRate is number && data.successRate >= 0 && data.successRate <= 100
+        && isOptString(data, 'courierSummary', 400)
+        && data.status in ['unread', 'read', 'approved', 'rejected']
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidQuickReply(data, userId) {
+      return data.keys().hasAll(['ownerId', 'label', 'text', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'label', 'text', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 60
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.keys().hasAll(['ownerId', 'actorEmail', 'action', 'targetType', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.ownerId == userId
+        && data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 160
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.targetType in ['order', 'product', 'notification', 'billing', 'settings', 'followup', 'comment_trigger', 'ticket', 'blacklist', 'broadcast']
+        && isOptString(data, 'targetId', 128)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400
+        && data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidChannelEvent(data, userId) {
+      return data.keys().hasAll(['ownerId', 'channel', 'senderName', 'incomingText', 'replyText', 'needsHumanTransfer', 'source', 'outboundDispatched', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'channel', 'senderName', 'incomingText', 'replyText', 'intent', 'matchedProductName', 'needsHumanTransfer', 'source', 'outboundDispatched', 'createdAt'])
+        && data.ownerId == userId
+        && data.channel in ['facebook_page', 'messenger', 'whatsapp', 'instagram']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.incomingText is string && data.incomingText.size() <= 600
+        && data.replyText is string && data.replyText.size() <= 2000
+        && isOptString(data, 'intent', 60)
+        && isOptString(data, 'matchedProductName', 160)
+        && data.needsHumanTransfer is bool
+        && data.source in ['webhook', 'simulator']
+        && data.outboundDispatched is bool
+        && data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidBillingRequest(data, userId) {
+      return data.keys().hasAll(['ownerId', 'packageId', 'credits', 'amountBdt', 'paymentProvider', 'trxId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'packageId', 'credits', 'amountBdt', 'paymentProvider', 'trxId', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.packageId is string && data.packageId.size() >= 1 && data.packageId.size() <= 60
+        && data.credits is number && data.credits > 0 && data.credits <= 1000000
+        && data.amountBdt is number && data.amountBdt >= 0
+        && data.paymentProvider in ['bkash', 'nagad', 'cash', 'sandbox']
+        && data.trxId is string && data.trxId.size() >= 1 && data.trxId.size() <= 60
+        && data.status in ['completed', 'pending', 'rejected']
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    // Platform Super Admins (strictly controlled)
+    match /super_admins/{userId} {
+      allow get: if isSuperAdmin() && isValidId(userId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(userId) && isValidSuperAdmin(incoming(), userId);
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // Super Admin-provisioned E-Commerce Merchant Admins
+    match /merchant_admins/{adminId} {
+      allow get: if isSuperAdmin() || (isSignedIn() && ('email' in request.auth.token) && isValidId(adminId) && adminId == emailToId(request.auth.token.email));
+      allow list: if isSuperAdmin() || (isSignedIn() && ('email' in request.auth.token) && resource.data.email == request.auth.token.email.lower());
+      allow create: if isSuperAdmin()
+        && isValidId(adminId)
+        && isValidMerchantAdmin(incoming())
+        && incoming().email == incoming().email.lower()
+        && adminId == emailToId(incoming().email);
+      allow update: if (
+        isValidId(adminId)
+        && isValidMerchantAdmin(incoming())
+        && incoming().email == existing().email
+        && (!('createdBy' in existing()) || !('createdBy' in incoming()) || incoming().createdBy == existing().createdBy)
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'subscriptionPlan', 'creditsAllocated', 'status', 'allowedDomain', 'productApiUrl', 'linkedUid', 'lastLoginAt', 'nextBillingDate', 'billingStatus', 'monthlyFeeBdt', 'autoSuspendOverdue', 'customModelKeyAllowed', 'updatedAt'])) ||
+          (isSignedIn() && ('email' in request.auth.token)
+            && adminId == emailToId(request.auth.token.email)
+            && existing().email == request.auth.token.email.lower()
+            && existing().status == 'active'
+            && incoming().status == existing().status
+            && incoming().businessName == existing().businessName
+            && incoming().businessType == existing().businessType
+            && incoming().subscriptionPlan == existing().subscriptionPlan
+            && incoming().creditsAllocated == existing().creditsAllocated
+            && (!('linkedUid' in incoming()) || incoming().linkedUid == '' || incoming().linkedUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'lastLoginAt', 'updatedAt']))
+        )
+      );
+      allow delete: if isSuperAdmin() && isValidId(adminId);
+    }
+
+    // Merchant Workspace Profile (strictly isolated to owner AND must be active merchant or super admin)
+    match /users/{userId} {
+      allow get: if isAllowedTenantRead(userId) && isValidId(userId);
+      allow create: if isAllowedTenantWrite(userId) && isValidId(userId) && isValidWorkspace(incoming(), userId);
+      allow update: if isAllowedTenantWrite(userId) && isValidId(userId) && isValidWorkspace(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'businessType', 'agentTone', 'defaultLang', 'autoReplyEnabled', 'creditsRemaining', 'totalRepliesUsed', 'costPerReply', 'deliveryInsideDhaka', 'deliveryOutsideDhaka', 'subscriptionPlan', 'widgetKey', 'allowedDomain', 'productApiUrl', 'productApiLastSyncAt', 'productApiSyncInterval', 'channels', 'fraudThreshold', 'advanceChargeAmount', 'soundAlertsEnabled', 'pushAlertsEnabled', 'bkashTestMode', 'nagadTestMode', 'smsTestMode', 'autoCallEnabled', 'autoCallTestMode', 'smsProvider', 'voiceCallProvider', 'whatsappCatalogEnabled', 'shopifyDomain', 'wooCommerceUrl', 'voiceGreetingBn', 'voiceDetailsBn', 'voicePromptBn', 'voiceGender', 'voiceName', 'voiceEngine', 'voiceStylePreset', 'voiceStylePrompt', 'customVoiceId', 'customVoiceLabel', 'useCustomRecordingGreeting', 'smsConfirmedTemplate', 'smsCourierTemplate', 'fraudNetworkOptIn', 'widgetPrimaryColor', 'widgetPosition', 'widgetOffset', 'widgetGreeting', 'widgetLogoUrl', 'widgetPrompts', 'widgetAutoContext', 'metaPixelId', 'metaCapiEnabled', 'metaCapiEvents', 'outboundWebhookUrl', 'outboundWebhookEnabled', 'outboundWebhookEvents', 'customModelKeyEnabled', 'customModelApiKey', 'customModelProvider', 'customModelEndpoint', 'brandAppName', 'prepaidBalanceBdt', 'monthToDateSpendBdt', 'updatedAt']);
+      allow delete: if false;
+
+      match /products/{productId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(productId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(productId) && isValidProduct(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(productId) && isValidProduct(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'category', 'price', 'costPrice', 'stock', 'lowStockThreshold', 'sizes', 'color', 'imageUrl', 'description', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(productId);
+      }
+
+      match /customers/{customerId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(customerId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(customerId) && isValidCustomer(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'channel', 'totalOrders', 'totalSpent', 'tags', 'notes', 'aiSummary', 'lastMessageAt', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(customerId);
+      }
+
+      match /conversations/{conversationId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(conversationId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(conversationId) && isValidConversation(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(conversationId) && isValidConversation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'intent', 'lastMessage', 'unreadCount', 'handoffReason', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(conversationId);
+
+        match /messages/{messageId} {
+          allow get: if isAllowedTenantRead(userId) && isValidId(conversationId) && isValidId(messageId);
+          allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+          allow create: if isAllowedTenantWrite(userId) && isValidId(conversationId) && isValidId(messageId)
+            && isValidMessage(incoming(), userId)
+            && (exists(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId))
+              || existsAfter(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)));
+          allow update: if false;
+          allow delete: if isAllowedTenantWrite(userId) && isValidId(conversationId) && isValidId(messageId);
+        }
+      }
+
+      match /orders/{orderId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(orderId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(orderId) && isValidOrder(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(orderId) && isValidOrder(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && (
+            (!(existing().status in ['delivered', 'cancelled']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'courierProvider', 'trackingId', 'address', 'phone', 'itemsSummary', 'advancePaymentStatus', 'advanceTrxId', 'fraudScore', 'callStatus', 'callSummary', 'callTranscript', 'callAttempts', 'lastCallAt', 'codSettlementStatus', 'gatewayFee', 'courierFee', 'settledAt', 'updatedAt']))
+            || incoming().diff(existing()).affectedKeys().hasOnly(['codSettlementStatus', 'gatewayFee', 'courierFee', 'settledAt', 'updatedAt'])
+          );
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(orderId);
+      }
+
+      match /kb/{kbId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(kbId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(kbId) && isValidKb(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(kbId) && isValidKb(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'question', 'answer', 'active', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(kbId);
+      }
+
+      match /followups/{followupId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(followupId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(followupId) && isValidFollowUp(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(followupId) && isValidFollowUp(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['draftMessage', 'status', 'scheduledFor', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(followupId);
+      }
+
+      match /appointments/{appointmentId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(appointmentId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(appointmentId) && isValidAppointment(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(appointmentId) && isValidAppointment(incoming(), userId)
+          && !(existing().status in ['completed', 'cancelled'])
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dateStr', 'timeStr', 'staffName', 'notes', 'status', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(appointmentId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(notificationId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(notificationId) && isValidNotification(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(notificationId) && isValidNotification(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(notificationId);
+      }
+
+      match /quick_replies/{replyId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(replyId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(replyId) && isValidQuickReply(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(replyId) && isValidQuickReply(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'text', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(replyId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(logId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(logId) && isValidAuditLog(incoming(), userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /channel_events/{eventId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(eventId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(eventId) && isValidChannelEvent(incoming(), userId);
+        allow update: if false;
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(eventId);
+      }
+
+      match /billing_requests/{requestId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(requestId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(requestId) && isValidBillingRequest(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(requestId) && isValidBillingRequest(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(requestId);
+      }
+
+      match /comment_triggers/{triggerId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(triggerId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(triggerId) && isValidCommentTrigger(incoming(), userId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(triggerId) && isValidCommentTrigger(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['postId', 'keywords', 'productId', 'productName', 'dmTemplate', 'checkoutUrl', 'active', 'hitCount', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(triggerId);
+      }
+
+      match /app_state/{docId} {
+        allow get: if isAllowedTenantRead(userId) && isValidId(docId);
+        allow list: if isSuperAdmin() || (isOwner(userId) && isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAllowedTenantWrite(userId) && isValidId(docId) && isValidTenantAppState(incoming(), userId, docId);
+        allow update: if isAllowedTenantWrite(userId) && isValidId(docId) && isValidTenantAppState(incoming(), userId, docId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedAt']);
+        allow delete: if isAllowedTenantWrite(userId) && isValidId(docId);
+      }
+    }
+
+    function isValidCommentTrigger(data, userId) {
+      return data.keys().hasAll(['ownerId', 'postId', 'keywords', 'productId', 'productName', 'dmTemplate', 'active', 'hitCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'postId', 'keywords', 'productId', 'productName', 'dmTemplate', 'checkoutUrl', 'active', 'hitCount', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 120
+        && data.keywords is string && data.keywords.size() >= 1 && data.keywords.size() <= 400
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160
+        && data.dmTemplate is string && data.dmTemplate.size() >= 1 && data.dmTemplate.size() <= 1200
+        && isOptString(data, 'checkoutUrl', 400)
+        && data.active is bool
+        && data.hitCount is number && data.hitCount >= 0
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidPlatformInvoice(data) {
+      return data.keys().hasAll(['adminId', 'merchantEmail', 'businessName', 'plan', 'baseAmountBdt', 'vatAmountBdt', 'totalBdt', 'status', 'dueDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'adminId', 'merchantEmail', 'businessName', 'plan', 'baseAmountBdt', 'vatAmountBdt', 'totalBdt', 'status', 'dueDate', 'paidAt', 'paymentProvider', 'trxId', 'billingPeriod', 'meteredSpendBdt', 'prepaidAppliedBdt', 'modelSource', 'createdAt', 'updatedAt'])
+        && isOptString(data, 'id', 128)
+        && isValidId(data.adminId)
+        && data.merchantEmail is string && data.merchantEmail.size() >= 5 && data.merchantEmail.size() <= 160
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.plan in ['payg', 'starter', 'growth', 'pro']
+        && data.baseAmountBdt is number && data.baseAmountBdt >= 0
+        && data.vatAmountBdt is number && data.vatAmountBdt >= 0
+        && data.totalBdt is number && data.totalBdt >= 0
+        && data.status in ['paid', 'due', 'overdue']
+        && data.dueDate is string && data.dueDate.size() <= 60
+        && isOptString(data, 'paidAt', 60)
+        && (!('paymentProvider' in data) || data.paymentProvider in ['bkash', 'nagad', 'cash', 'sandbox'])
+        && isOptString(data, 'trxId', 60)
+        && isOptString(data, 'billingPeriod', 60)
+        && isOptNumber(data, 'meteredSpendBdt', 0)
+        && isOptNumber(data, 'prepaidAppliedBdt', 0)
+        && (!('modelSource' in data) || data.modelSource in ['platform', 'custom_byok'])
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidPlatformBroadcast(data) {
+      return data.keys().hasAll(['title', 'message', 'severity', 'targetPlan', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'message', 'severity', 'targetPlan', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && isOptString(data, 'id', 128)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 800
+        && data.severity in ['info', 'warning', 'maintenance', 'feature']
+        && data.targetPlan in ['all', 'payg', 'starter', 'growth', 'pro']
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidFraudBlacklist(data, phoneHash) {
+      return phoneHash is string && phoneHash.matches('^[a-f0-9]{64}$')
+        && data.keys().hasAll(['phoneHash', 'maskedPhone', 'reason', 'riskScore', 'reportCount', 'reportedByShopCount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['phoneHash', 'maskedPhone', 'reason', 'riskScore', 'reportCount', 'reportedByShopCount', 'status', 'createdAt', 'updatedAt'])
+        && data.phoneHash == phoneHash
+        && data.maskedPhone is string && data.maskedPhone.size() >= 4 && data.maskedPhone.size() <= 20
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && data.reportCount is number && data.reportCount >= 1
+        && data.reportedByShopCount is number && data.reportedByShopCount >= 1
+        && data.status in ['active', 'disputed', 'cleared']
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['ownerId', 'merchantEmail', 'businessName', 'subject', 'category', 'priority', 'status', 'replies', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'merchantEmail', 'businessName', 'subject', 'category', 'priority', 'status', 'replies', 'createdAt', 'updatedAt'])
+        && isOptString(data, 'id', 128)
+        && isValidId(data.ownerId)
+        && data.merchantEmail is string && data.merchantEmail.size() >= 5 && data.merchantEmail.size() <= 160
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.category in ['billing', 'courier', 'ai_agent', 'gateway', 'other']
+        && data.priority in ['low', 'medium', 'high']
+        && data.status in ['open', 'in_progress', 'resolved']
+        && data.replies is list && data.replies.size() <= 50
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    match /platform_invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && (isSuperAdmin() || (isActiveMerchant() && resource != null && resource.data.adminId == emailToId(request.auth.token.email)));
+      allow list: if isSuperAdmin() || (isActiveMerchant() && resource.data.adminId == emailToId(request.auth.token.email));
+      allow create: if isSuperAdmin() && isValidId(invoiceId) && isValidPlatformInvoice(incoming());
+      allow update: if isValidId(invoiceId) && isValidPlatformInvoice(incoming())
+        && incoming().adminId == existing().adminId
+        && incoming().merchantEmail == existing().merchantEmail
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt', 'paymentProvider', 'trxId', 'dueDate', 'plan', 'baseAmountBdt', 'vatAmountBdt', 'totalBdt', 'billingPeriod', 'meteredSpendBdt', 'prepaidAppliedBdt', 'modelSource', 'updatedAt']))
+          || (isActiveMerchant()
+            && existing().adminId == emailToId(request.auth.token.email)
+            && existing().status != 'paid'
+            && incoming().status == 'paid'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paidAt', 'paymentProvider', 'trxId', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin() && isValidId(invoiceId);
+    }
+
+    match /platform_broadcasts/{broadcastId} {
+      allow get: if isValidId(broadcastId) && (isSuperAdmin() || isActiveMerchant());
+      allow list: if isSuperAdmin() || isActiveMerchant();
+      allow create: if isSuperAdmin() && isValidId(broadcastId) && isValidPlatformBroadcast(incoming());
+      allow update: if isSuperAdmin() && isValidId(broadcastId) && isValidPlatformBroadcast(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'severity', 'targetPlan', 'active', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(broadcastId);
+    }
+
+    match /fraud_blacklist/{phoneHash} {
+      allow get: if phoneHash.matches('^[a-f0-9]{64}$') && (isSuperAdmin() || isActiveMerchant());
+      allow list: if isSuperAdmin() || isActiveMerchant();
+      allow create: if isValidFraudBlacklist(incoming(), phoneHash)
+        && (isSuperAdmin() || (isActiveMerchant() && incoming().status == 'active'));
+      allow update: if isValidFraudBlacklist(incoming(), phoneHash)
+        && incoming().phoneHash == existing().phoneHash
+        && incoming().maskedPhone == existing().maskedPhone
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'riskScore', 'reportCount', 'reportedByShopCount', 'status', 'updatedAt']))
+          || (isActiveMerchant()
+            && incoming().status == 'active'
+            && incoming().reportCount >= existing().reportCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'riskScore', 'reportCount', 'reportedByShopCount', 'status', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin() && phoneHash.matches('^[a-f0-9]{64}$');
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isSuperAdmin() || (isActiveMerchant() && resource != null && resource.data.ownerId == request.auth.uid));
+      allow list: if isSuperAdmin() || (isActiveMerchant() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(ticketId) && isValidSupportTicket(incoming()) && isAllowedTenantWrite(incoming().ownerId);
+      allow update: if isValidId(ticketId) && isValidSupportTicket(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().merchantEmail == existing().merchantEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'replies', 'updatedAt'])
+        && (isSuperAdmin() || isAllowedTenantWrite(existing().ownerId));
+      allow delete: if isSuperAdmin() && isValidId(ticketId);
+    }
+
+    function isValidTenantAppState(data, userId, docId) {
+      return data.keys().hasAll(['ownerId', 'kind', 'payloadJson', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'kind', 'payloadJson', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.kind in ['google_insights', 'seo_tools', 'growth_intelligence', 'cloud_cost_calc']
+        && data.kind == docId
+        && data.payloadJson is string && data.payloadJson.size() <= 450000
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidPlatformSetting(data, settingId) {
+      return data.keys().hasAll(['id', 'kind', 'payloadJson', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'kind', 'payloadJson', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.id == settingId
+        && data.kind in ['cloud_cost_calculator']
+        && data.kind == settingId
+        && data.payloadJson is string && data.payloadJson.size() <= 250000
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is string && data.createdAt.size() <= 60
+        && data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    match /platform_settings/{settingId} {
+      allow get: if isSuperAdmin() && isValidId(settingId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(settingId) && isValidPlatformSetting(incoming(), settingId);
+      allow update: if isSuperAdmin() && isValidId(settingId) && isValidPlatformSetting(incoming(), settingId)
+        && incoming().id == existing().id
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedBy', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(settingId);
+    }
+  }
+}
