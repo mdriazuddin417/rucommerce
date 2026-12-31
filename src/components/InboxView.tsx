@@ -377,10 +377,14 @@ export function InboxView({
     if (!lastAiResult?.extractedOrder || !activeConv || checkingFraud) return;
     const eo = lastAiResult.extractedOrder;
     const matchedProd =
-      products.find((p) => p.id === eo.productId || p.id === lastAiResult.matchedProductId) || products[0];
+      products.find((p) => p.id === eo.productId || p.id === lastAiResult.matchedProductId);
+    if (!matchedProd || !eo.phone?.trim() || !eo.address?.trim() || !eo.customerName?.trim()) {
+      setErrorMsg(t(lang, 'পণ্য, নাম, ফোন ও ঠিকানা যাচাই করুন।', 'Verify the product, name, phone and address.'));
+      return;
+    }
     const qty = Math.max(1, eo.quantity || 1);
-    const addr = eo.address || 'Dhaka';
-    const phone = (eo.phone || '01700000000').trim();
+    const addr = eo.address.trim();
+    const phone = eo.phone.trim();
     const customerName = eo.customerName || activeConv.customerName;
     const itemsSummary = `${eo.productName || matchedProd?.name || 'Item'}${eo.size ? ` (Size ${eo.size})` : ''} x ${qty}`;
 
@@ -463,7 +467,7 @@ export function InboxView({
         subtotal: totals.subtotal,
         deliveryCharge: totals.deliveryCharge,
         totalAmount: totals.totalAmount,
-        status: 'confirmed',
+        status: 'pending',
         courierProvider: 'none',
         trackingId: '',
         paymentMethod: 'cod',

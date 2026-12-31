@@ -201,6 +201,8 @@ export function countConnectedChannels(channels?: ChannelIntegrationsMap): numbe
 }
 
 export interface NormalizedWebhookEvent {
+  messageId?: string;
+  timestamp?: string;
   channel: SocialChannelId;
   externalSenderId: string;
   senderName: string;
@@ -240,7 +242,7 @@ export function parseMetaWebhookPayload(payload: unknown): NormalizedWebhookEven
         const message = (msgEvent.message as Record<string, unknown> | undefined) || {};
         const postback = (msgEvent.postback as Record<string, unknown> | undefined) || {};
         const quickReply = (message.quick_reply as Record<string, unknown> | undefined) || {};
-        if (message.is_echo === true) continue;
+        if (message.is_echo === true || (entryId && sender.id === entryId)) continue;
         const text =
           (typeof message.text === 'string' && message.text.trim()) ||
           (typeof postback.title === 'string' && postback.title.trim()) ||
@@ -250,6 +252,8 @@ export function parseMetaWebhookPayload(payload: unknown): NormalizedWebhookEven
         if (!text) continue;
         events.push({
           channel: objectType === 'instagram' ? 'instagram' : 'messenger',
+          messageId: String(message.mid || postback.mid || '') || undefined,
+          timestamp: String(msgEvent.timestamp || '') || undefined,
           externalSenderId: typeof sender.id === 'string' ? sender.id : 'unknown',
           senderName: typeof sender.id === 'string' ? `Customer ${sender.id.slice(-4)}` : 'Customer',
           recipientId: typeof recipient.id === 'string' ? recipient.id : entryId,
@@ -306,6 +310,8 @@ export function parseMetaWebhookPayload(payload: unknown): NormalizedWebhookEven
             const profile = (matchedContact?.profile as Record<string, unknown> | undefined) || {};
             events.push({
               channel: 'whatsapp',
+              messageId: String(wa.id || '') || undefined,
+              timestamp: String(wa.timestamp || '') || undefined,
               externalSenderId: from,
               senderName: typeof profile.name === 'string' ? profile.name : from,
               recipientId: phoneNumberId,
@@ -333,6 +339,7 @@ export function parseMetaWebhookPayload(payload: unknown): NormalizedWebhookEven
           const text = typeof value.text === 'string' ? value.text.trim() : '';
           if (!text) continue;
           const from = (value.from as Record<string, unknown> | undefined) || {};
+          if (entryId && from.id === entryId) continue;
           events.push({
             channel: 'instagram',
             externalSenderId: typeof from.id === 'string' ? from.id : 'unknown',

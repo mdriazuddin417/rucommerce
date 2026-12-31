@@ -1,3 +1,5 @@
+import { saveSocialTurn, saveCallResult } from '../lib/socialSync';
+import { automaticCallRequest, type PendingWebhookSyncItem, type CallResult } from '../utils/socialOrder';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -74,7 +76,7 @@ import type {
   WorkspaceProfile,
 } from '../types';
 import { apiFetch } from '../lib/apiClient';
-import { calculateOrderTotals, decrementStockSafe, generateOrderNumber, sanitizeId } from '../utils/commerce';
+import { decrementStockSafe, sanitizeId } from '../utils/commerce';
 import {
   calculateSaasInvoiceTotals,
   evaluateOverdueBilling,
@@ -384,7 +386,6 @@ export function useWorkspaceData() {
   const [gatewayUsage, setGatewayUsage] = useState<TenantGatewayUsage[]>([]);
 
   const conversationsRef = useRef<Conversation[]>(state.conversations);
-  const channelEventsRef = useRef<ChannelWebhookEvent[]>(state.channelEvents || []);
   const processedWebhookIdsRef = useRef<Set<string>>(new Set());
   const syncInFlightRef = useRef(false);
 
@@ -394,7 +395,6 @@ export function useWorkspaceData() {
 
   useEffect(() => {
     const evts = state.channelEvents || [];
-    channelEventsRef.current = evts;
     for (const e of evts) {
       if (e.id) processedWebhookIdsRef.current.add(e.id);
     }
@@ -1466,7 +1466,9 @@ export function useWorkspaceData() {
         ord.status === 'booked' || ord.status === 'delivered' || ord.status === 'cancelled';
       const initialCallRouting = preserveTerminal
         ? { status: ord.status, callStatus: ord.callStatus || ('not_required' as const) }
-        : resolveInitialOrderState(Boolean(state.workspace.autoCallEnabled));
+        : ord.status === 'pending' && !state.workspace.autoCallEnabled
+          ? { status: 'pending' as const, callStatus: 'not_required' as const }
+          : resolveInitialOrderState(Boolean(state.workspace.autoCallEnabled));
 
       const record: Order = {
         ...ord,
@@ -1936,231 +1938,98 @@ export function useWorkspaceData() {
   const syncPendingWebhookEvents = useCallback(
     async (explicitKey?: string): Promise<number> => {
       const shopKey = explicitKey || state.workspace.widgetKey || '';
-      if (!/^apk_[a-zA-Z0-9_]{6,64}$/.test(shopKey)) return 0;
-      if (syncInFlightRef.current) return 0;
+      if (!/^apk_[a-zA-Z0-9_]{6,64}$/.test(shopKey) || syncInFlightRef.current || inspectedAdmin) return 0;
       syncInFlightRef.current = true;
+      const cloud = !skipCloudWrites && user ? db : null;
       try {
         const resp = await apiFetch(`/api/integrations/channels/events/${encodeURIComponent(shopKey)}`);
         if (!resp.ok) return 0;
-        const data = (await resp.json()) as {
-          pendingSync?: Array<{
-            id: string;
-            channel: ChannelWebhookEvent['channel'];
-            inboxChannel: Conversation['channel'];
-            senderName: string;
-            incomingText: string;
-            replyText: string;
-            intent: string;
-            matchedProductId: string;
-            matchedProductName: string;
-            needsHumanTransfer: boolean;
-            handoffReason: string;
-            outboundDispatched?: boolean;
-            outboundError?: string;
-            extractedOrder?: {
-              customerName: string;
-              phone: string;
-              address: string;
-              productId?: string;
-              productName: string;
-              quantity: number;
-              size: string;
-              isComplete: boolean;
-            };
-            fraudCheck?: {
-              phone: string;
-              overallSuccessRate: number;
-              passesThreshold: boolean;
-              couriers: Array<{ label: string; successRate: number; delivered: number; total: number }>;
-            };
-            orderDecision?: 'auto_create' | 'hold_fraud_alert' | 'none';
-            createdAt: string;
-          }>;
+        const { pendingSync = [], callResults = [] } = await resp.json() as {
+          pendingSync: PendingWebhookSyncItem[]; callResults: CallResult[];
         };
-        const rawItems = Array.isArray(data.pendingSync) ? data.pendingSync : [];
-        if (rawItems.length === 0) return 0;
-
-        // Process oldest -> newest so messages enter the single thread in chronological order
-        const items = [...rawItems].reverse();
         const ackIds: string[] = [];
-        let orderOffset = 0;
-
-        for (const item of items) {
-          const existsEvt =
-            processedWebhookIdsRef.current.has(item.id) ||
-            channelEventsRef.current.some((e) => e.id === item.id);
-          if (!existsEvt) {
-            processedWebhookIdsRef.current.add(item.id);
-            const inboxCh = item.inboxChannel || 'messenger';
-            const normalizedName = (item.senderName || 'Meta Customer').trim();
-            let conv = findMatchingConversation(conversationsRef.current, inboxCh, normalizedName);
-
-            if (conv) {
-              await appendMessage(conv.id, {
-                sender: 'customer',
-                type: 'text',
-                text: item.incomingText,
-              });
-            } else {
-              conv = await createConversation({
-                customerName: normalizedName,
-                channel: inboxCh,
-                initialMessage: item.incomingText,
-              });
-            }
-
-            await appendMessage(
-              conv.id,
-              {
-                sender: 'ai',
-                type: 'text',
-                text: item.replyText,
-                detectedIntent: item.intent,
-              },
-              {
-                status: item.needsHumanTransfer ? 'human_needed' : 'ai_active',
-                intent: item.intent,
-                handoffReason: item.handoffReason || '',
-                unreadCount: 1,
-              }
-            );
-
-            // Auto fraud decision for orders arriving via WhatsApp / Messenger / Instagram webhook (#3)
-            if (item.extractedOrder?.isComplete && item.fraudCheck) {
-              const customerPhone = item.fraudCheck.phone.replace(/\D/g, '').slice(-10);
-              const hasExistingOrder = state.orders.some(
-                (o) =>
-                  Boolean(o.phone) &&
-                  o.phone.replace(/\D/g, '').slice(-10) === customerPhone &&
-                  Math.abs(Date.now() - new Date(o.createdAt).getTime()) < 7200000
-              );
-              const hasExistingNotif = state.notifications.some(
-                (n) =>
-                  n.type === 'fraud_alert' &&
-                  Boolean(n.phone) &&
-                  n.phone.replace(/\D/g, '').slice(-10) === customerPhone &&
-                  Math.abs(Date.now() - new Date(n.createdAt).getTime()) < 86400000
-              );
-
-              if (!hasExistingOrder && !hasExistingNotif) {
-                const matchedProd =
-                  state.products.find(
-                    (p) =>
-                      p.id === item.extractedOrder?.productId ||
-                      p.id === item.matchedProductId
-                  ) || state.products[0];
-                const qty = Math.max(1, item.extractedOrder.quantity || 1);
-                const addr = item.extractedOrder.address || 'Dhaka';
-                const itemsSummary = `${item.extractedOrder.productName || matchedProd?.name || 'Item'}${
-                  item.extractedOrder.size ? ` (Size ${item.extractedOrder.size})` : ''
-                } x ${qty}`;
-
-                if (item.orderDecision === 'auto_create') {
-                  const totals = calculateOrderTotals(
-                    matchedProd?.price || 0,
-                    qty,
-                    addr,
-                    state.workspace.deliveryInsideDhaka,
-                    state.workspace.deliveryOutsideDhaka
-                  );
-                  await createOrder({
-                    orderNumber: generateOrderNumber(state.orders.length + orderOffset++),
-                    customerId: conv.customerId,
-                    customerName: item.extractedOrder.customerName || normalizedName,
-                    phone: item.fraudCheck.phone,
-                    address: addr,
-                    itemsSummary,
-                    productId: matchedProd?.id || '',
-                    quantity: qty,
-                    subtotal: totals.subtotal,
-                    deliveryCharge: totals.deliveryCharge,
-                    totalAmount: totals.totalAmount,
-                    status: 'confirmed',
-                    courierProvider: 'none',
-                    trackingId: '',
-                    paymentMethod: 'cod',
-                    fraudScore: item.fraudCheck.overallSuccessRate,
-                    sourceChannel: inboxCh,
-                  });
-                } else if (item.orderDecision === 'hold_fraud_alert') {
-                  await createNotification({
-                    type: 'fraud_alert',
-                    title: `Webhook Order Held: ${item.fraudCheck.overallSuccessRate}% Delivery Rate`,
-                    message: `${item.extractedOrder.customerName || normalizedName} (${item.fraudCheck.phone}) scored ${item.fraudCheck.overallSuccessRate}% on ${item.channel.replace('_', ' ')} webhook. Advance verification recommended.`,
-                    customerName: item.extractedOrder.customerName || normalizedName,
-                    phone: item.fraudCheck.phone,
-                    address: addr,
-                    productId: matchedProd?.id || '',
-                    productName: item.extractedOrder.productName || matchedProd?.name || 'Item',
-                    quantity: qty,
-                    size: item.extractedOrder.size || '',
-                    itemsSummary,
-                    sourceChannel: inboxCh,
-                    successRate: item.fraudCheck.overallSuccessRate,
-                    courierSummary: item.fraudCheck.couriers
-                      .map((c) => `${c.label} ${c.successRate}% (${c.delivered}/${c.total})`)
-                      .join(' · '),
-                    status: 'unread',
-                  });
-                }
-              }
-            }
-
-            const chEvt: ChannelWebhookEvent = {
-              id: item.id,
-              ownerId,
-              channel: item.channel,
-              senderName: normalizedName,
-              incomingText: item.incomingText,
-              replyText: item.replyText,
-              intent: item.intent,
-              matchedProductName: item.matchedProductName,
-              needsHumanTransfer: item.needsHumanTransfer,
-              source: 'webhook',
-              outboundDispatched: Boolean(item.outboundDispatched),
-              createdAt: item.createdAt,
-            };
-            channelEventsRef.current = [chEvt, ...channelEventsRef.current].slice(0, 50);
-            updateCurrentTenantState((prev) => ({
-              ...prev,
-              channelEvents: [chEvt, ...(prev.channelEvents || [])].slice(0, 50),
-            }));
-            if (!skipCloudWrites && user) {
-              void setDoc(doc(db, 'users', user.uid, 'channel_events', chEvt.id), stripId(chEvt)).catch(() => {});
-            }
+        const completed: string[] = [];
+        for (const result of callResults) {
+          if (!cloud) break;
+          const saved = await saveCallResult(cloud, ownerId, result);
+          completed.push(result.orderId);
+          if (!saved) continue;
+          const { order, stock } = saved;
+          updateCurrentTenantState(prev => ({
+            ...prev,
+            orders: prev.orders.map(o => o.id === order.id ? order : o),
+            products: prev.products.map(p => p.id === order.productId && stock !== undefined ? { ...p, stock } : p),
+          }));
+          if (order.status === 'confirmed') {
+            void apiFetch('/api/whatsapp/order-alert', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ widgetKey: shopKey, orderNumber: order.orderNumber, customerName: order.customerName,
+                phone: order.phone, totalAmount: order.totalAmount, itemsSummary: order.itemsSummary }),
+            }).catch(() => {});
           }
-          ackIds.push(item.id);
         }
-
-        if (ackIds.length > 0) {
+        for (const item of [...pendingSync].reverse()) {
+          if (processedWebhookIdsRef.current.has(item.id)) {
+            ackIds.push(item.id);
+            continue;
+          }
+          const previous = item.threadId
+            ? conversationsRef.current.find(c => c.id === 'conv_meta_' + item.threadId)
+            : findMatchingConversation(conversationsRef.current, item.inboxChannel, item.senderName);
+          const saved = await saveSocialTurn(cloud, ownerId, item, state.workspace, previous,
+            state.products.find(p => p.id === item.extractedOrder?.productId));
+          // A different tab may still be starting the call after committing this receipt.
+          if (!saved && item.orderDecision === 'auto_create' && Date.now() - Date.parse(item.createdAt) < 60_000) continue;
+          processedWebhookIdsRef.current.add(item.id);
+          ackIds.push(item.id);
+          if (!saved) continue;
+          const { conv, customer, messages, event, order, notification, stock } = saved;
+          conversationsRef.current = [conv, ...conversationsRef.current.filter(c => c.id !== conv.id)];
+          updateCurrentTenantState(prev => ({
+            ...prev,
+            conversations: [conv, ...prev.conversations.filter(c => c.id !== conv.id)],
+            messages: { ...prev.messages, [conv.id]: [...(prev.messages[conv.id] || []), ...messages] },
+            channelEvents: [event, ...prev.channelEvents].slice(0, 50),
+            customers: customer ? [customer, ...prev.customers] : prev.customers.map(c =>
+              order && c.id === order.customerId ? { ...c, phone: order.phone, address: order.address, totalOrders: c.totalOrders + 1, totalSpent: c.totalSpent + order.totalAmount } : c),
+            orders: order ? [order, ...prev.orders] : prev.orders,
+            products: prev.products.map(p => order?.productId === p.id && stock !== undefined ? { ...p, stock } : p),
+            notifications: notification ? [notification, ...prev.notifications] : prev.notifications,
+          }));
+          if (!order) continue;
+          void logAudit({ action: 'order_pending_call', targetType: 'order', targetId: order.id,
+            summary: `Pending ${order.orderNumber} from ${item.channel}` });
+          const request = automaticCallRequest(order, state.workspace, Boolean(item.signedMeta));
+          if (!cloud || !request) continue;
+          const lastCallAt = new Date().toISOString();
+          await updateOrder(order.id, { callStatus: 'calling', lastCallAt, callAttempts: 1 });
+          try {
+            const response = await apiFetch('/api/calls/initiate', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...request, shopKey, eventId: item.id }),
+            });
+            const call = await response.json();
+            if (!response.ok || call.mode !== 'live') throw new Error(call.error || 'Live call unavailable');
+          } catch (error) {
+            await updateOrder(order.id, { callStatus: 'failed',
+              callSummary: String(error).slice(0, 350) });
+          }
+        }
+        if (ackIds.length || completed.length) {
           await apiFetch('/api/integrations/channels/ack-sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ shopKey, itemIds: ackIds }),
-          }).catch(() => {});
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ shopKey, itemIds: ackIds, completed }),
+          });
         }
         return ackIds.length;
-      } catch {
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : 'Unable to sync incoming orders.');
         return 0;
       } finally {
         syncInFlightRef.current = false;
       }
     },
-    [
-      appendMessage,
-      createConversation,
-      createNotification,
-      createOrder,
-      ownerId,
-      skipCloudWrites,
-      state.orders.length,
-      state.products,
-      state.workspace.deliveryInsideDhaka,
-      state.workspace.deliveryOutsideDhaka,
-      state.workspace.widgetKey,
-      updateCurrentTenantState,
-      user,
-    ]
+    [state.workspace, state.products, inspectedAdmin, skipCloudWrites, user, ownerId, logAudit, updateOrder, updateCurrentTenantState]
   );
 
   const markAllNotificationsRead = useCallback(async () => {

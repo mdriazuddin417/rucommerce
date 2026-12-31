@@ -151,6 +151,7 @@ function WorkspaceApp() {
           widgetKey,
           businessName: data.workspace.businessName,
           agentTone: data.workspace.agentTone,
+          fraudThreshold: data.workspace.fraudThreshold,
           defaultLang: data.workspace.defaultLang,
           deliveryInsideDhaka: data.workspace.deliveryInsideDhaka,
           deliveryOutsideDhaka: data.workspace.deliveryOutsideDhaka,
@@ -167,6 +168,7 @@ function WorkspaceApp() {
     data.kb,
     data.products,
     data.workspace.agentTone,
+    data.workspace.fraudThreshold,
     data.workspace.allowedDomain,
     data.workspace.businessName,
     data.workspace.channels,
@@ -177,6 +179,9 @@ function WorkspaceApp() {
     effectiveRole,
     isInspectingMerchant,
   ]);
+
+  const syncWebhookRef = useRef(data.syncPendingWebhookEvents);
+  useEffect(() => { syncWebhookRef.current = data.syncPendingWebhookEvents; }, [data.syncPendingWebhookEvents]);
 
   // Sync queued social webhooks into inbox / notifications on activation and every 20 seconds (#1)
   useEffect(() => {
@@ -189,9 +194,9 @@ function WorkspaceApp() {
       return;
     }
     const key = data.workspace.widgetKey;
-    void data.syncPendingWebhookEvents(key);
+    void syncWebhookRef.current(key);
     const intervalId = setInterval(() => {
-      void data.syncPendingWebhookEvents(key);
+      void syncWebhookRef.current(key);
     }, 20_000);
     return () => clearInterval(intervalId);
     // eslint-disable-next-line react-hooks/exhaustive-deps

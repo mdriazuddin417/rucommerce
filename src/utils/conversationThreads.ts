@@ -35,7 +35,8 @@ export function mergeDuplicateConversations(
 ): MergedConversationResult {
   const groups = new Map<string, Conversation[]>();
   for (const cv of conversations) {
-    const key = buildConversationThreadKey(cv.channel, cv.customerName);
+    // A Messenger display name may only contain the last four digits of a sender ID.
+    const key = cv.id.startsWith('conv_meta_') ? cv.id : buildConversationThreadKey(cv.channel, cv.customerName);
     const list = groups.get(key) || [];
     list.push(cv);
     groups.set(key, list);
@@ -144,6 +145,8 @@ export function deduplicateOrders<T extends { id: string; phone?: string; create
     const cleanPhone = ord.phone ? ord.phone.replace(/\D/g, '').slice(-10) : '';
     const isDup = deduped.some((existing) => {
       if (existing.id === ord.id) return true;
+      // Webhook order IDs are derived from Meta message IDs. Distinct purchases may share a phone.
+      if (ord.id.startsWith('ord_evt_') || existing.id.startsWith('ord_evt_')) return false;
       const existingCleanPhone = existing.phone ? existing.phone.replace(/\D/g, '').slice(-10) : '';
       if (cleanPhone && existingCleanPhone && cleanPhone === existingCleanPhone) {
         const timeDiff = Math.abs(Date.parse(existing.createdAt) - Date.parse(ord.createdAt));

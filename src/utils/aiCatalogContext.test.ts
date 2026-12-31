@@ -51,10 +51,10 @@ test('selectRelevantCatalogProducts keeps historical numbered item in context fo
   assert.ok(picked.some((p) => p.id === 'item_72'));
 });
 
-test('buildFallbackChannelReply resolves "first one" + phone/Comilla to finalized order', () => {
+test('buildFallbackChannelReply resolves "first one" + phone/Comilla to pending checkout', () => {
   const res = buildFallbackChannelReply({
     products: SAMPLE_CATALOG,
-    message: '01786552964 and Comilla, quantity 1',
+    message: 'Nadia\n01712345678 and Comilla, quantity 1',
     history: [
       { sender: 'customer', text: 'Can you give 10 product list?' },
       { sender: 'ai', text: '1. Baseus Power Bank Adaman 22.5w 20000Mah — ৳2511 (স্টক: 100)\n2. Kids Premium Cotton — ৳463' },
@@ -66,14 +66,14 @@ test('buildFallbackChannelReply resolves "first one" + phone/Comilla to finalize
 
   assert.equal(res.intent, 'order_collect');
   assert.equal(res.matchedProduct?.id, 'p1');
-  assert.match(res.reply, /সফলভাবে গ্রহণ করা হয়েছে/);
-  assert.match(res.reply, /01786552964/);
+  assert.match(res.reply, /pending confirmation/);
+  assert.doesNotMatch(res.reply, /01712345678/);
   assert.match(res.reply, /2641/);
   assert.equal(res.extractedOrder?.isComplete, true);
-  assert.equal(res.extractedOrder?.address, 'Comilla, quantity 1');
+  assert.equal(res.extractedOrder?.address, 'Comilla');
 });
 
-test('buildFallbackChannelReply acknowledges already confirmed order without re-triggering new order', () => {
+test('buildFallbackChannelReply does not reuse old details or repeat confirmation on a follow-up', () => {
   const res = buildFallbackChannelReply({
     products: SAMPLE_CATALOG,
     message: 'amar order ta confirm koren',
@@ -85,9 +85,8 @@ test('buildFallbackChannelReply acknowledges already confirmed order without re-
     deliveryOutsideDhaka: 130,
   });
 
-  assert.equal(res.intent, 'order_collect');
-  assert.match(res.reply, /ইতিমধ্যে সফলভাবে গ্রহণ করা হয়েছে/);
-  assert.equal(res.extractedOrder?.isComplete, false);
+  assert.doesNotMatch(res.reply, /সফলভাবে|01786552964/);
+  assert.equal(res.extractedOrder, undefined);
 });
 
 test('formatCompactCatalogLine & truncateForChannelDispatch enforce concise Messenger-safe bounds', () => {

@@ -1001,6 +1001,22 @@ export function AgentSettingsView({
                   ))}
                 </select>
               </label>
+              <div className="space-y-2 text-xs text-[#444746]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={autoCallEnabled} onChange={e => setAutoCallEnabled(e.target.checked)} className="accent-[#0b57d0]" />
+                  {t(lang, 'পেন্ডিং অর্ডার যাচাই করতে অটো-কল চালু করুন', 'Enable automatic pending order calls')}
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={autoCallTestMode} onChange={e => setAutoCallTestMode(e.target.checked)} className="accent-[#0b57d0]" />
+                  {t(lang, 'কল টেস্ট মোড (গ্রাহককে কল যাবে না)', 'Call test mode (no customer calls)')}
+                </label>
+                {autoCallEnabled && !autoCallTestMode && (
+                  <p className="text-[#8f4e00]">
+                    {t(lang, 'লাইভ কলের চার্জ প্রযোজ্য। মেসেঞ্জার অর্ডার সিঙ্ক ও কলের ফল পেতে অ্যাডমিন ড্যাশবোর্ড খোলা রাখুন।',
+                      'Live calls may incur charges. Keep the admin dashboard open to sync Messenger orders and call results.')}
+                  </p>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input

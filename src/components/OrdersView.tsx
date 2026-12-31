@@ -260,9 +260,9 @@ export function OrdersView({
   );
 
   const callableOrders = useMemo(() => {
-    const pending = orders.filter((o) => o.status === 'pending');
+    const pending = orders.filter((o) => o.status === 'pending' && o.callStatus !== 'calling');
     if (pending.length > 0) return pending;
-    return filtered.filter((o) => o.status === 'pending' || o.status === 'confirmed');
+    return filtered.filter((o) => o.callStatus !== 'calling' && (o.status === 'pending' || o.status === 'confirmed'));
   }, [orders, filtered]);
 
   const selectedProduct = products.find((p) => p.id === selectedProdId);
@@ -304,6 +304,10 @@ export function OrdersView({
   };
 
   const startAiVoiceCall = async (ord: Order) => {
+    if (ord.callStatus === 'calling' && ord.lastCallAt && Date.now() - Date.parse(ord.lastCallAt) < 15 * 60_000) {
+      setToast(t(lang, 'এই অর্ডারের কল ইতিমধ্যে চলছে।', 'A confirmation call is already in progress.'));
+      return;
+    }
     setCustomCallReply('');
     if (isListening && speechRecognitionRef.current) {
       try {
@@ -1067,6 +1071,7 @@ export function OrdersView({
                 <p>{ord.address}</p>
                 {ord.callStatus && ord.callStatus !== 'not_required' && (
                   <span
+                    title={ord.callSummary || ''}
                     className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-medium ${CALL_STATUS_META[ord.callStatus].badgeCls}`}
                   >
                     {CALL_STATUS_META[ord.callStatus][lang]}

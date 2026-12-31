@@ -74,9 +74,9 @@ export function buildOrderCallScript(params: OrderCallScriptParams): {
     paymentMethod: paymentNoteBn,
   };
 
-  const defaultGreetingBn = `আসসালামু আলাইকুম ${buyer}, আমি ${shop} থেকে কাস্টমার কেয়ার প্রতিনিধি হিসেবে বলছি। আপনার ${orderNo} নম্বর অর্ডারটি নিশ্চিত করার জন্য কল করেছি।`;
+  const defaultGreetingBn = `আসসালামু আলাইকুম ${buyer}, আমি ${shop} থেকে স্বয়ংক্রিয় সহকারী বলছি। আপনার ${orderNo} নম্বর অর্ডারটি নিশ্চিত করার জন্য কল করেছি।`;
   const defaultDetailsBn = `আপনার অর্ডারে রয়েছে ${items}, মোট বিল ${amount} টাকা (${paymentNoteBn}), ডেলিভারি ঠিকানা ${address}।`;
-  const defaultPromptBn = `অর্ডারটি সরাসরি কনফার্ম করতে ১ চাপুন অথবা বলুন "হ্যাঁ, কনফার্ম", আর কোনো প্রশ্ন থাকলে নির্দ্বিধায় আমাকে জিজ্ঞাসা করুন।`;
+  const defaultPromptBn = `অর্ডারটি সরাসরি কনফার্ম করতে ১ চাপুন অথবা বলুন "হ্যাঁ, কনফার্ম", বাতিল করতে ২ চাপুন।`;
 
   const scriptBn = hasCustom
     ? [
@@ -92,7 +92,7 @@ export function buildOrderCallScript(params: OrderCallScriptParams): {
       ].join(' ')
     : `${defaultGreetingBn} ${defaultDetailsBn} ${defaultPromptBn}`;
 
-  const scriptEn = `Hello ${buyer}, this is customer support from ${shop} calling to confirm your order ${orderNo}. Items: ${items}, total payable ${amount} Taka via ${paymentNoteEn}, delivery address: ${address}. Press 1 or say "Yes, confirm" to confirm, or feel free to ask any question if you need assistance.`;
+  const scriptEn = `Hello ${buyer}, this is the automated assistant from ${shop} calling to confirm your order ${orderNo}. Items: ${items}, total payable ${amount} Taka via ${paymentNoteEn}, delivery address: ${address}. Press 1 or say "Yes, confirm" to confirm, or press 2 to cancel.`;
 
   return { scriptBn, scriptEn };
 }
@@ -283,7 +283,7 @@ export function buildTwilioTwiML(scriptText: string, gatherActionUrl: string): s
   const safeAction = escapeXmlText(gatherActionUrl);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-  <Gather input="dtmf speech" numDigits="1" timeout="8" language="bn-BD" action="${safeAction}" method="POST">
+  <Gather actionOnEmptyResult="true" input="dtmf speech" numDigits="1" timeout="8" language="bn-BD" action="${safeAction}" method="POST">
     <Say language="bn-IN">${safeScript}</Say>
   </Gather>
   <Say language="bn-IN">কোনো উত্তর পাওয়া যায়নি। ধন্যবাদ।</Say>
